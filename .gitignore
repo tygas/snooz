@@ -6,3 +6,4 @@ snoozz-*.zip
 snoozz-*/
 /.idea
 .idea
+.env
