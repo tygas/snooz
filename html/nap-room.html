@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,12 +11,12 @@
 	<link rel="stylesheet" href="../styles/clock.css" />
 </head>
 <body>
-	<div class="scroll-logo hidden"><img src="../icons/logo.svg"></div>
+	<div class="scroll-logo hidden"><img src="../icons/logo.svg" alt="logo" /></div>
 	<div class="flex center">
-		<img class="snoozz-logo hoverable" src="../icons/logo.svg">
-		<img class="snoozz-text" src="../icons/snoozz.png">
+		<img class="snoozz-logo hoverable" src="../icons/logo.svg" alt="">
+		<img class="snoozz-text" src="../icons/snoozz.png" alt="">
 	</div>
-	<div tabindex="0" data-hover="Settings" class="settings"><img src="../icons/settings.png"></div>
+	<div tabindex="0" data-hover="Settings" class="settings"><img src="../icons/settings.png" alt="settings" /></div>
 	<div class="overlay blur-overlay changelog-overlay">
 		<div class="snoozz-border">
 			<div class="changelog-container"> <!-- add 'disabled' class to hide -->
@@ -24,16 +24,15 @@
 				<h3>What's new?</h3>
 				<ul>
 					<li>New Icons - Hats!</li>
-					<p>It's summer here in Mumbai, so time to break out all the best headwear.</p>
 					<li>Incognito Support</li>
 					<p>What kind of weirdos snooze their "private" tabs? Definitely not me.</p>
 					<!-- <li>Edit Tab Details in the Nap Room</li> -->
 					<!-- <p>Want to change a url or window name after snoozing it? Now you can.</p> -->
-					<li>Notification Sounds</li><br>
+					<li>Notification Sounds</li><br />
 					<!-- <p>You now have even more control of what notifications you want to see (and hear).</p> -->
 					<li>Snooze local files (Blink based browsers only)</li>
 				</ul>
-				<br>
+				<br />
 				<h3>Coming soon...</h3>
 				<ul>
 					<li>Edit Tab Details</li>
@@ -51,7 +50,7 @@
 				<h2>Edit <span></span> Details</h2>
 				<div class="form-group flex">
 					<div class="icon-container title-group">
-						<img class="icon" id="details_icon" src="../icons/unknown.png">
+						<img alt="unknown" class="icon" id="details_icon" src="../icons/unknown.png">
 					</div>
 					<div class="details-input">
 						<label for="details_title">TITLE</label>
@@ -60,7 +59,7 @@
 				</div>
 				<div class="form-group flex url-group">
 					<div class="icon-container">
-						<img class="icon" src="../icons/url.svg">
+						<img class="icon" src="../icons/url.svg" alt="url">
 					</div>
 					<div class="details-input">
 						<label for="details_url">URL</label>
@@ -100,13 +99,15 @@
 	<div class="overlay blur-overlay popup-overlay"></div>
 	<div class="overlay overflow-overlay"></div>
 	<div class="instructions hidden">
-		<img class="up-arrow" src="../icons/up-arrow.svg">
-		<div>Snoozz your first tab/window using the pop-up menu above.</div><br>
-		<div>The Snoozz icon may be hiding inside the <span class="browser"></span> menu.</div><br>
+		<img class="up-arrow" src="../icons/up-arrow.svg" alt="up arrow">
+		<div>Snoozz your first tab/window using the pop-up menu above.</div><br />
+		<div>The Snoozz icon may be hiding inside the <span class="browser"></span> menu.</div><br />
 		<div>Don't forget to pin Snoozz to your toolbar!</div>
 	</div>
 	<div class="search-container center">
-		<div class="input-wrapper"><input id="search" autocomplete="off" type="search" placeholder="&nbsp;Search"></div>
+		<!-- Add an accessible label for the search input. The label is visually hidden
+			 to preserve layout but provides an accessible name for screen readers. -->
+		<div class="input-wrapper"><label for="search" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;">Search</label><input id="search" aria-label="Search tabs" autocomplete="off" type="search" placeholder="&nbsp;Search" /></div>
 	</div>
 	<div id="time-container"></div>
 	<div id="no-tabs" class="hidden">
@@ -137,10 +138,10 @@
 	</div>
 	<p id="api-message" class="hidden">Like most people, tabs may take 10 minutes to get out of bed. Mainly due to API restrictions, but also, laziness.</p>
 	<p id="history-message">Tabs in your Snoozz history are removed <a id="historyHref" href="./settings.html#history">-</a> after they wake up.</p>
-	<script type="text/javascript" src="../scripts/dayjs.min.js"></script>
-	<script type="text/javascript" src="../scripts/BSF.min.js"></script>
-	<script type="text/javascript" src="../scripts/gradient.min.js"></script>
-	<script type="text/javascript" src="../scripts/lozad.min.js"></script>
+	<script type="text/javascript" src="../scripts/dayjs.js"></script>
+	<script type="text/javascript" src="../scripts/BSF.js"></script>
+	<script type="text/javascript" src="../scripts/gradient.js"></script>
+	<script type="text/javascript" src="../scripts/lozad.js"></script>
 	<script type="text/javascript" src="../scripts/common.js"></script>
 	<script type="text/javascript" src="../scripts/nap_room.js"></script>
 </body>

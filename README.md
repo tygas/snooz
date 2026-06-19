@@ -1,10 +1,10 @@
 # snoozz
 
-<p align="center">
+<p class="center">
   <img src="https://i.imgur.com/h6piEH8.png" alt="Snoozz logo"/>
 </p>
 
-<div align="center">
+<div class="center">
 	<a target="_blank" href="https://addons.mozilla.org/en-US/firefox/addon/snoozz/">
 		<img src="https://img.shields.io/amo/v/snoozz?color=orange&logo=firefox-browser&label=firefox%20add-on" alt="Mozilla Add-on">
 		</a>
@@ -15,7 +15,7 @@
 		<img alt="GitHub Latest Release" src="https://img.shields.io/github/v/release/rohanb10/snoozz-tab-snoozing?label=latest%20release">
 	</a>
 </div>
-<div align="center">
+<div class="center">
 	<img alt="GitHub Release Date" src="https://img.shields.io/github/release-date/rohanb10/snoozz-tab-snoozing?color=red">
 	<img alt="GitHub commits since latest release" src="https://img.shields.io/github/commits-since/rohanb10/snoozz-tab-snoozing/latest?color=9cf">
 	<a href="https://github.com/rohanb10/snoozz-tab-snoozing/blob/master/LICENSE">

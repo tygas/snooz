@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- Tomato body -->
+  <circle cx="50" cy="55" r="40" fill="#EF3B3B"/>
+
+  <!-- Shine effect -->
+  <ellipse cx="35" cy="40" rx="12" ry="15" fill="rgba(255,255,255,0.3)"/>
+
+  <!-- Stem -->
+  <rect x="46" y="10" width="8" height="20" fill="#2D8659" rx="2"/>
+
+  <!-- Leaf -->
+  <path d="M 54 15 Q 70 12 75 20 Q 72 18 60 18" fill="#2D8659"/>
+</svg>
+

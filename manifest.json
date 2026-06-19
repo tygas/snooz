@@ -1,20 +1,18 @@
 {
-	"name": "Forget till - Snooze Tabs & Windows for later",
-	"short_name": "Forget till",
-	"description": "Declutter your browser by snoozing tabs and windows until you actually need them.",
-	"version": "1.0",
-	
+	"name": "Postpone tab to later",
+	"short_name": "Postpone tab",
+	"description": "Move distractions and DO IT LATER tabs to later",
+	"version": "1.5",
 	"icons": {
 		"128": "icons/ext-icon-128.png",
-		"48": "icons/ext-icon-48.png",
-		"32": "icons/ext-icon-32.png",
 		"16": "icons/ext-icon-16.png"
 	},
-	"manifest_version": 2,
+	"manifest_version": 3,
 	"action": {
-		"default_title": "Add current page to Sublime"
-	},
-	"browser_action": {
+		"default_icon": {
+			"128": "icons/ext-icon-128.png",
+			"16": "icons/ext-icon-16.png"
+		},
 		"default_popup": "html/popup.html"
 	},
 	"author": "Tygas inspired by Rohan Bhansali",
@@ -22,21 +20,44 @@
 		"page": "html/settings.html",
 		"open_in_tab": true
 	},
-	
 	"background": {
-		"scripts": ["scripts/dayjs.min.js", "scripts/common.js", "scripts/poll.js", "scripts/background.js"]
+		"service_worker": "scripts/service-worker.js"
 	},
 	"offline_enabled": true,
-
-	"permissions": ["alarms", "contextMenus", "idle", "notifications", "storage", "tabs", "https://habitica.com/*"],
-
-	"web_accessible_resources": ["html/settings.html"],
-
-	"content_scripts": [{
-		"matches": ["https://*.snoozz.me/*"],
-		"js": ["scripts/snoozz.me.js"]
-	}],
-
+	"permissions": [
+		"alarms",
+		"contextMenus",
+		"idle",
+		"notifications",
+		"storage",
+		"tabs",
+		"bookmarks",
+		"offscreen"
+	],
+	"host_permissions": [
+		"https://habitica.com/*",
+		"https://stats.snoozz.me/*"
+	],
+	"web_accessible_resources": [
+		{
+			"resources": [
+				"html/settings.html"
+			],
+			"matches": [
+				"<all_urls>"
+			]
+		}
+	],
+	"content_scripts": [
+		{
+			"matches": [
+				"https://*.snoozz.me/*"
+			],
+			"js": [
+				"scripts/snoozz.me.js"
+			]
+		}
+	],
 	"commands": {
 		"nap-room": {
 			"description": "Show me my sleeping tabs"
@@ -70,6 +91,36 @@
 		},
 		"month": {
 			"description": "Snooze till one month from now"
+		},
+		"bookmark-1": {
+			"description": "Open bookmark 1"
+		},
+		"bookmark-2": {
+			"description": "Open bookmark 2"
+		},
+		"bookmark-3": {
+			"description": "Open bookmark 3"
+		},
+		"bookmark-4": {
+			"description": "Open bookmark 4"
+		},
+		"bookmark-5": {
+			"description": "Open bookmark 5"
+		},
+		"bookmark-6": {
+			"description": "Open bookmark 6"
+		},
+		"bookmark-7": {
+			"description": "Open bookmark 7"
+		},
+		"bookmark-8": {
+			"description": "Open bookmark 8"
+		},
+		"bookmark-9": {
+			"description": "Open bookmark 9"
+		},
+		"bookmark-10": {
+			"description": "Open bookmark 10"
 		}
 	}
 }

@@ -32,9 +32,13 @@ function populate(found) {
 	till.innerText = found.startUp ? 'the next time you opened ' + capitalize(getBrowser()) : dayjs(found.timeCreated).to(dayjs(found.wakeUpTime),true) + ' later'
 	till.setAttribute('title', dayjs(found.wakeUpTime).format(`${getHourFormat(true)} on dddd, DD MMM YYYY`))
 	var tabList = document.querySelector('.tab-list');
+	var tabTemplate = document.getElementById('rise-tab-template');
 	found.tabs.forEach((t, i) => {
-		var iconImg = Object.assign(document.createElement('img'), {src: getFaviconUrl(t.url)});
-		var tab = wrapInDiv('tab flex', wrapInDiv('icon', iconImg), wrapInDiv({className: 'tab-title', innerText: t.title}));
+		var tab = tabTemplate ? tabTemplate.content.firstElementChild.cloneNode(true) : wrapInDiv('tab flex', wrapInDiv('icon', Object.assign(document.createElement('img'), {src: getFaviconUrl(t.url)})), wrapInDiv({className: 'tab-title', innerText: t.title}));
+		var iconImg = tab.querySelector('.icon img');
+		if (iconImg) iconImg.src = getFaviconUrl(t.url);
+		var title = tab.querySelector('.tab-title');
+		if (title) title.innerText = t.title;
 		tab.setAttribute('data-url', t.url);
 		tabList.append(tab);
 	})

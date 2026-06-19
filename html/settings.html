@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,12 +9,12 @@
 	<link rel="stylesheet" href="../styles/settings.css" />
 </head>
 <body>
-	<div class="scroll-logo hidden"><img src="../icons/logo.svg"></div>
+	<div class="scroll-logo hidden"><img src="../icons/logo.svg" alt="Snoozz logo"></div>
 	<div class="flex center">
-		<img class="snoozz-logo hoverable" src="../icons/logo.svg">
-		<img class="snoozz-text" src="../icons/snoozz.png">
+		<img class="snoozz-logo hoverable" src="../icons/logo.svg" alt="Snoozz logo">
+		<img class="snoozz-text" src="../icons/snoozz.png" alt="Snooze">
 	</div>
-	<div tabindex="0" class="nap-room" data-href="/html/nap-room.html" data-hover="See your sleeping tabs"><img data-href="/html/nap-room.html" src="../icons/human/nap-room.png"></div>
+	<div tabindex="0" class="nap-room" data-href="/html/nap-room.html" data-hover="See your sleeping tabs"><img data-href="/html/nap-room.html" src="../icons/human/nap-room.png" alt="Nap room"></div>
 	<div class="settings-container">
 		<h2 class="center"><span>Settings</span></h2><br>
 		<div class="input-container flex">
@@ -23,7 +23,7 @@
 				<p>Choose the default hour to display for the morning.</p>
 			</div>
 			<div class="flex">
-				<div class="select-wrapper"><select class="am-pm" id="morning_h">
+				<div class="select-wrapper"><select class="am-pm" id="morning_h" aria-label="Morning hour">
 					<option value="0">12</option>
 					<option value="1">1</option>
 					<option value="2">2</option>
@@ -38,7 +38,7 @@
 					<option value="11">11</option>
 				</select></div>
 				<span class="seperator">:</span> 
-				<div class="select-wrapper"><select class="am-pm" id="morning_m">
+				<div class="select-wrapper"><select class="am-pm" id="morning_m" aria-label="Morning minute">
 					<option value="0" selected>00</option>
 					<option value="5">05</option>
 					<option value="10">10</option>
@@ -61,7 +61,7 @@
 				<p>Choose the default hour to display for the evening.</p>
 			</div>
 			<div class="flex">
-				<div class="select-wrapper"><select class="am-pm" id="evening_h">
+				<div class="select-wrapper"><select class="am-pm" id="evening_h" aria-label="Evening hour">
 					<option value="12">12</option>
 					<option value="13">1</option>
 					<option value="14">2</option>
@@ -76,7 +76,7 @@
 					<option value="23">11</option>
 				</select></div>
 				<span class="seperator">:</span> 
-				<div class="select-wrapper"><select class="am-pm" id="evening_m">
+				<div class="select-wrapper"><select class="am-pm" id="evening_m" aria-label="Evening minute">
 					<option value="0" selected>00</option>
 					<option value="5">05</option>
 					<option value="10">10</option>
@@ -98,16 +98,16 @@
 				<h4>Time Format</h4>
 				<p><i>"Thank you for your service."</i></p>
 			</div>
-			<div class="select-wrapper"><select class="direct" id="hourFormat">
-				<option value="12" selected>12 Hour</option>
-				<option value="24">24 Hour</option>
+			<div class="select-wrapper"><select class="direct" id="hourFormat" aria-label="Hour format">
+				<option value="12">12 Hour</option>
+				<option value="24" selected>24 Hour</option>
 			</select></div>
 		</div>
 		<div class="input-container flex">
 			<div>
 				<h4>Week Starts on</h4>
 			</div>
-			<div class="select-wrapper"><select class="direct" id="weekStart">
+			<div class="select-wrapper"><select class="direct" id="weekStart" aria-label="Week starts on">
 				<option value="0">Sunday</option>
 				<option value="1">Monday</option>
 				<option value="2">Tuesday</option>
@@ -123,7 +123,7 @@
 				<p>Choose to see an animation before closing the Snoozz popup.</p>
 				<p>You may close the popup at any time. Changes will always be saved.</p>
 			</div>
-			<div class="select-wrapper"><select class="direct" id="closeDelay">
+			<div class="select-wrapper"><select class="direct" id="closeDelay" aria-label="Popup close delay">
 				<option value="1">0 seconds</option>
 				<option value="1000" selected>1 second</option>
 				<option value="2000">2 seconds</option>
@@ -133,7 +133,7 @@
 			<div>
 				<h4>Icon Theme</h4>
 			</div>
-			<div class="select-wrapper"><select class="direct" id="icons">
+			<div class="select-wrapper"><select class="direct" id="icons" aria-label="Icon theme">
 				<option value="human" selected>Humans</option>
 				<option value="animal">Animals</option>
 				<option value="hats">Hats</option>
@@ -143,7 +143,7 @@
 			<div>
 				<h4>Extension Theme</h4>
 			</div>
-			<div class="select-wrapper"><select class="direct" id="theme">
+			<div class="select-wrapper"><select class="direct" id="theme" aria-label="Extension theme">
 				<option value="light" selected>Light</option>
 				<option value="dark">Dark</option>
 				<option value="system">System</option>
@@ -152,9 +152,9 @@
 		<div class="input-container flex">
 			<div>
 				<h4>Snoozz Notifications</h4>
-				<p>Choose to see browser notifcations for tabs and windows waking up.</p>
+				<p>Choose to see browser notifications for tabs and windows waking up.</p>
 			</div>
-			<div class="select-wrapper"><select class="direct" id="notifications">
+			<div class="select-wrapper"><select class="direct" id="notifications" aria-label="Snoozz notifications">
 				<option value="sound">Yes, with sound</option>
 				<option value="on" selected>Yes</option>
 				<option value="off">No</option>
@@ -162,10 +162,22 @@
 		</div>
 		<div class="input-container flex">
 			<div>
+				<h4>OpenWeather API Key</h4>
+				<p>Used to show the current moon phase on the extension icon when Pomodoro is not running. Get a free key at <a id="owm-link" href="#">openweathermap.org</a>.</p>
+			</div>
+			<div>
+				<!-- Hidden label to provide accessible name without changing visual layout -->
+				<label for="openWeatherApiKey" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;">OpenWeather API Key</label>
+				<input type="text" id="openWeatherApiKey" aria-label="OpenWeather API Key" placeholder="Paste your API key here" style="width:220px;padding:6px 8px;border:1px solid #ccc;border-radius:4px;font-size:13px;">
+				<button id="saveOpenWeatherApiKey" aria-label="Save OpenWeather API key" style="margin-left:6px;padding:6px 10px;border-radius:4px;border:1px solid #0072BC;background:#0072BC;color:#fff;cursor:pointer;font-size:13px;">Save</button>
+			</div>
+		</div>
+		<div class="input-container flex">
+			<div>
 				<h4>Show badge on Snoozz icon</h4>
 				<p>Choose if you want to see the number of snoozzed tabs<br> on top of the extension icon.</p>
 			</div>
-			<div class="select-wrapper"><select class="direct" id="badge">
+			<div class="select-wrapper"><select class="direct" id="badge" aria-label="Badge display">
 				<option value="disabled">None</option>
 				<option value="today" selected>Waking Up Today</option>
 				<option value="all">All Snoozed Tabs</option>
@@ -252,7 +264,7 @@
 			</div>
 			<div class="mini shortcuts">
 				<strong>Currently active shortcuts</strong>
-				<div class="bindings"></div>
+				<div class="bindings" aria-label="Currently active shortcuts"></div>
 			</div>
 		</div>
 		<div class="input-container hidden-input">
@@ -261,7 +273,7 @@
 					<h4>Storage</h4>
 					<p>Choose to save data in this browser only or across all synced browsers.</p>
 				</div>
-				<div class="select-wrapper"><select id="storage">
+				<div class="select-wrapper"><select id="storage" aria-label="Storage location">
 					<option value="local">Local</option>
 				</select></div>
 			</div>
@@ -278,7 +290,7 @@
 				<p>Woken up tabs will be individually cleared after hanging around for this much time.</p>
 				<p>This setting <strong>only</strong> applies to Snoozz and <strong>will not</strong> modify your browser history.</p>
 			</div>
-			<div class="select-wrapper"><select class="direct" id="history">
+			<div class="select-wrapper"><select class="direct" id="history" aria-label="History retention">
 				<option value="1">24 Hours</option>
 				<option value="2">48 Hours</option>
 				<option value="3">72 Hours</option>
@@ -300,7 +312,7 @@
 				<p>Snoozz <a target="_blank" href="https://snoozz.me/stats">collects</a> anonymous click data in the popup.</p>
 				<p>All data collected is publicly available. Learn more on <a target="_blank" href="https://snoozz.me/privacy">our website</a></p>
 			</div>
-			<div class="select-wrapper"><select class="direct" id="polling">
+			<div class="select-wrapper"><select class="direct" id="polling" aria-label="Help make Snoozz better">
 				<option value="on" selected>Sure</option>
 				<option value="off">No I hate progress</option>
 			</select></div>
@@ -313,7 +325,9 @@
 				<p>Any duplicate tabs will be intelligently combined with your existing data.</p>
 			</div>
 			<div class="flex">
-				<input type="file" accept="text/plain" id="import_hidden">
+				<!-- Provide accessible name for hidden file input used by the Import UI -->
+				<label for="import_hidden" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;">Import tabs file</label>
+				<input type="file" accept="text/plain" id="import_hidden" aria-label="Import tabs file">
 				<div tabindex="0" id="import" class="full-btn"><div>Import</div></div>
 				<div tabindex="0" id="export" class="full-btn"><div>Export</div></div>
 			</div>
@@ -341,9 +355,9 @@
 		</div>
 	</div>
 	<div class="copied">Copied to clipboard</div>
-	<div class="import-success">Succesfully imported tabs from <span></span>.</div>
+	<div class="import-success">Successfully imported tabs from <span></span>.</div>
 	<div class="import-fail">Unable to import tabs from this file.<br>Please select another one.</div>
-	<script type="text/javascript" src="../scripts/dayjs.min.js"></script>
+	<script type="text/javascript" src="../scripts/dayjs.js"></script>
 	<script type="text/javascript" src="../scripts/common.js"></script>
 	<script type="text/javascript" src="../scripts/settings.js"></script>
 </body>

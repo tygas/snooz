@@ -101,7 +101,9 @@ function insertIntoCorrectPosition(t, alreadyExists = false) {
 		});
 		group.insertBefore(tab, Array.from(allTabs)[index]);
 	} else {
-		try {group.append(tab)}catch(e){}
+		try {group.append(tab)} catch(e) {
+			// Ignore append failures for stale DOM groups during refresh.
+		}
 	}
 	buildTabActions(t, tab)
 }
@@ -258,7 +260,7 @@ function buildTabActions(t, tabDiv) {
 		removeBtn.onkeyup = async e => {if (e.keyCode === 13) await sendTabsToHistory([t.id])}
 
 		// menu items
-		var editSnoozeTimeMenuItem = '', editDetailsMenuItem = '', dupeMenuItem = '', pauseMenuItem = '', resumeMenuItem = ''
+		var editSnoozeTimeMenuItem, editDetailsMenuItem, dupeMenuItem, pauseMenuItem, resumeMenuItem;
 		editSnoozeTimeMenuItem = wrapInDiv({className: 'overflow-menu-item edit-time', innerText: 'Edit Snooze Time', tabIndex: 0});
 		editSnoozeTimeMenuItem.onclick = _ => openPopupModal(t.id, 'edit', tabDiv.querySelector('img.icon').getAttribute('src') === '../icons/unknown.png');
 		// editDetailsMenuItem = wrapInDiv({className: 'overflow-menu-item', innerText: `Edit ${capitalize(getTabType(t))} Details`, tabIndex: 0});
@@ -351,7 +353,7 @@ function getTimeGroup(tab, timeType = 'wakeUpTime', searchQuery = false) {
 	var now = dayjs(), time = searchQuery && tab.opened ? dayjs(tab.opened) : dayjs(tab[timeType]);
 	if (time.week() === now.subtract(1, 'week').week() && isSameYear(now, time)) 							group.push('last_week');
 	if (time.dayOfYear() === now.subtract(1, 'd').dayOfYear() && isSameYear(now, time)) 					group.push('yesterday');
-	if (time.dayOfYear() === now.dayOfYear() && time.year() == now.year() && isSameYear(now, time)) 		group.push('today');
+	if (time.dayOfYear() === now.dayOfYear() && time.year() === now.year() && isSameYear(now, time)) 		group.push('today');
 	if (time.dayOfYear() === now.add(1, 'd').dayOfYear() && isSameYear(now, time)) 							group.push('tomorrow');
 	if (time.week() === now.week() && isSameYear(now, time)) 												group.push('this_week');
 	if (time.week() === now.add(1, 'week').week() && isSameYear(now, time)) 								group.push('next_week');
@@ -369,12 +371,16 @@ function openPopupModal(tabId, type, imgMissing) {
 	iframe.setAttribute('scrolling', 'no');
 	overlay.append(iframe);
 	overlay.classList.add('open');
-	setTimeout(_ => {try {iframe.contentWindow.focus()} catch(e){}}, 200);
+	setTimeout(_ => {
+		try {iframe.contentWindow.focus()} catch(e) {
+			// Focus can fail if the iframe is not ready yet.
+		}
+	}, 200);
 	bsf.freeze();
 	overlay.addEventListener('click', closeModalOnOutsideClick, {once: true});
 	document.addEventListener('keyup', closeModalOnOutsideClick);
 }
-async function openDetailsModal(tabId, imgUrl) {
+async function openDetailsModal(tabId, _imgUrl) {
 	var t = await getSnoozedTabs(tabId);
 	closeOverflows();
 	var overlay = document.querySelector('body > .edit-details-overlay'), form = overlay.querySelector('.details-container');

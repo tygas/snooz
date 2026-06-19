@@ -1,4 +1,13 @@
-var closeDelay = 1000, colorList = [], isInEditMode = false, isInDupeMode = false, iconTheme, debounce;
+var closeDelay = 1000, colorList = [], isInEditMode = false, isInDupeMode = false, iconTheme, debounce, snoozeInProgress = false;
+
+function updateSnoozeTitle() {
+	const title = document.querySelector('#snooze-panel .panel-title');
+	if (!title) return;
+	const activeTarget = document.querySelector('#targets .target.active');
+	const target = activeTarget ? activeTarget.id : 'tab';
+	title.textContent = target === 'tab' ? 'Snooze tab?' : 'Snooze Window?';
+}
+
 async function init() {
 	isInEditMode = getUrlParam('type') && getUrlParam('type') === 'edit';
 	isInDupeMode = getUrlParam('type') && getUrlParam('type') === 'clone';
@@ -10,6 +19,10 @@ async function init() {
 	await buildChoices();
 	await buildCustomChoice();
 	await buildRepeatCustomChoice();
+	setUpPopupTabs();
+	await initHabitica();
+	startClock();
+	await initBookmarks();
 
 	document.querySelectorAll('.nap-room-btn, .settings').forEach(btn => btn.addEventListener('click', el => {
 		openExtensionTab(el.target.dataset.href);
@@ -21,9 +34,9 @@ async function init() {
 			setTimeout(_ => window.close(), 100);
 		}
 	});
+	chrome.runtime.onMessage.addListener(msg => {if (msg && msg.closePopup) window.close()});
 	if (getBrowser() === 'firefox') {
-		chrome.tabs.onActivated.addListener(_ => setTimeout(_ => window.close(), 50))
-		chrome.runtime.onMessage.addListener(msg => {if (msg.closePopup) window.close()});
+		chrome.tabs.onActivated.addListener(_ => setTimeout(_ => window.close(), 50));
 	}
 	if (getBrowser() === 'safari') chrome.runtime.sendMessage({wakeUp: true});
 
@@ -49,9 +62,9 @@ async function init() {
 			document.querySelector('.choice:last-of-type').focus();
 		}
 		if ((e.which === 13 || e.which === 32) && !isOverlayOpen) {
-			var selectedChoice = document.querySelector('.choice.focused');
+			selectedChoice = document.querySelector('.choice.focused');
 			if (!selectedChoice) return;
-			snooze(o.time, c)
+			selectedChoice.click();
 		}
 		if (e.keyCode === 67 && !isOverlayOpen) document.querySelector('.custom-choice').click();
 		if (e.keyCode === 67 && isOverlayOpen) document.querySelector('.overlay-close-btn').click();
@@ -70,10 +83,40 @@ async function init() {
 	}
 	if ((isInEditMode || isInDupeMode) && parent && parent.resizePopupIframe) parent.resizePopupIframe();
 }
+
+window.addEventListener('beforeunload', _ => {
+	pomodoroState.running = false;
+	pomodoroState.iconMinutes = null;
+	pomoPanel.running = false;
+	pomoPanel.iconMinutes = null;
+	setPomodoroActionIcon(0, false);
+});
+function setUpPopupTabs() {
+	document.querySelectorAll('.popup-tab').forEach(tab => tab.addEventListener('click', _ => {
+		if (tab.dataset.panel === 'pomodoro-panel') {
+			setTimeout(initPomoPanel, 0);
+			setTimeout(populatePomoPanelTasks, 50);
+		}
+		togglePopupTab(tab.dataset.panel);
+	}));
+}
+function togglePopupTab(panelId) {
+	document.querySelectorAll('.popup-tab').forEach(tab => {
+		var active = tab.dataset.panel === panelId;
+		tab.classList.toggle('active', active);
+		tab.setAttribute('aria-selected', active ? 'true' : 'false');
+	});
+	document.querySelectorAll('.popup-panel').forEach(panel => {
+		var active = panel.id === panelId;
+		panel.classList.toggle('active', active);
+		panel.hidden = !active;
+	});
+}
 async function initEditMode(isDupe) {
-	document.querySelector('h3').innerText = isDupe ? 'Duplicate What?' : 'Edit What?'
+	togglePopupTab('snooze-panel');
+	document.querySelector('.panel-title').innerText = isDupe ? 'Duplicate What?' : 'Edit What?'
 	document.getElementById('targets').classList.add('hidden');
-	document.querySelectorAll('target').forEach(t => t.classList.remove('active'));
+	document.querySelectorAll('.target').forEach(t => t.classList.remove('active'));
 	document.querySelector('.footer').classList.add('hidden');
 	var t = await getSnoozedTabs(getUrlParam('tabId'));
 	if (t.repeat) document.getElementById('repeat').click();
@@ -85,7 +128,6 @@ async function toggleRepeat(e) {
 	if (document.querySelector('.repeat-choice.disabled')) return;
 	var repeat = e.target.checked;
 	var choices = await getChoices();
-	var config = await getOptions(['popup']);
 	Object.entries(choices).forEach(async ([name, o]) => {
 		var c = document.getElementById(name);
 		c.classList.toggle('disabled', ((!repeat && !!o.disabled) || (repeat && !!o.repeatDisabled)));
@@ -94,7 +136,6 @@ async function toggleRepeat(e) {
 		c.querySelector('.label .text').innerText = repeat ? o.repeatLabel : o.label;
 		if (name !== 'startup') {
 			c.querySelector('.date').innerText = repeat ? o.repeatTimeString : o.timeString;
-			if (!repeat) console.log(o.label, o.time);
 			c.querySelector('.time').innerText = repeat ? o.repeatTime : dayjs(o.time).format(`${getHourFormat(dayjs(o.time).minute() !== 0)}`);
 		}
 		if (['weekend', 'monday', 'week', 'month'].includes(name)) c.querySelector('select').dispatchEvent(new Event('change'));
@@ -107,7 +148,7 @@ async function toggleRepeat(e) {
 async function buildTargets() {
 	var allTabs = await getTabsInWindow();
 	if (!allTabs || !allTabs.length) return;
-	if (allTabs.length === undefined) allTabs = [allTabs];
+	if (!Array.isArray(allTabs)) allTabs = [allTabs];
 
 	var activeTab = allTabs.find(at => at.active);
 	var validTabs = allTabs.filter(t => !isDefault(t) && isValid(t));
@@ -122,7 +163,7 @@ async function buildTargets() {
 	document.querySelectorAll('.target').forEach(t => t.tabIndex = t.classList.contains('disabled') ? -1 : 0);
 	document.querySelectorAll('.target').forEach(t => t.addEventListener('keyup', e => { if (e.which === 13) t.click() }));
 
-	if (getBrowser() !== 'chrome' || true) document.getElementById('group').style.display = 'none';
+	document.getElementById('group').style.display = 'none';
 
 	if (isSelectionValid) {
 		document.getElementById('selection').classList.add('active');
@@ -134,13 +175,15 @@ async function buildTargets() {
 		document.querySelectorAll('.choice, .custom-choice, h3, .repeat-choice, #repeat').forEach(c => {c.classList.add('disabled');c.setAttribute('tabindex','-1')});
 		return document.getElementById('preview-text').innerText = `Can't snooze this tab`;
 	}
+	updateSnoozeTitle();
 	await generatePreview(document.querySelector('.target.active').id)
 
-	document.querySelectorAll('.target').forEach(t => t.addEventListener('click', async e => {
+	document.querySelectorAll('.target').forEach(t => t.addEventListener('click', async _ => {
 		if (t.classList.contains('disabled') || t.classList.contains('active')) return;
 		document.querySelectorAll('.target').forEach(s => s.classList.remove('active'));
 		t.classList.add('active');
 		document.getElementById('icon').classList.toggle('flipped');
+		updateSnoozeTitle();
 		await generatePreview(t.id);
 	}));
 }
@@ -151,7 +194,7 @@ async function generatePreview(type) {
 
 	var allTabs = await getTabsInWindow();
 	if (!allTabs || !allTabs.length) return;
-	if (allTabs.length === undefined) allTabs = [allTabs];
+	if (!Array.isArray(allTabs)) allTabs = [allTabs];
 	
 	if (type === 'tab') {
 		var a = allTabs.find(at => at.active)
@@ -163,7 +206,7 @@ async function generatePreview(type) {
 		previewText.innerText = `${getTabCountLabel(validTabs)} from ${getSiteCountLabel(validTabs)}`;
 		previewIcon.src = `../icons/${iconTheme}/window.png`;
 	} else if (type === 'selection') {
-		var validTabs = allTabs.filter(t => !isDefault(t) && isValid(t) && t.highlighted);
+		validTabs = allTabs.filter(t => !isDefault(t) && isValid(t) && t.highlighted);
 		previewText.innerText = `${validTabs.length} selected tabs from ${getSiteCountLabel(validTabs)}`;
 		previewIcon.src = `../icons/${iconTheme}/selection.png`;
 	} else {
@@ -176,7 +219,8 @@ async function buildChoices() {
 	var config = await getOptions(['popup']);
 	colorList = gradientSteps('#F3B845', '#DF4E76', Math.ceil(Object.keys(choices).length / 2) + 1);
 	document.querySelector('.section.choices').append(...(Object.entries(choices).map(([name, o], i) => {
-		var icon = Object.assign(document.createElement('img'), {src: `../icons/${iconTheme}/${name}.png`});
+		var iconSrc = name === 'before-lunch' ? '../icons/before-lunch.svg' : name === 'after-pomodoro' ? '../icons/tomato.svg' : `../icons/${iconTheme}/${name}.png`;
+		var icon = Object.assign(document.createElement('img'), {src: iconSrc});
 		
 		var selectWrapper = '' 
 		if (['weekend', 'monday', 'week', 'month'].includes(name)) {
@@ -225,8 +269,14 @@ async function buildChoices() {
 			if (e.which === 40 && current < options.length - 1) options[current + 1].selected = true;
 			select.dispatchEvent(new Event('change'));
 		})
-		c.onclick = e => {if (!['OPTION', 'SELECT'].includes(e.target.nodeName)) snooze(o.startUp ? 'startup' : o.time, c)}
-		c.onkeyup = e => {if (e.which === 13 || e.which === 32) snooze(o.startUp ? 'startup' : o.time, c)}
+		c.onclick = e => {
+			if (c.classList.contains('disabled') || c.classList.contains('always-disabled')) return;
+			if (!['OPTION', 'SELECT'].includes(e.target.nodeName)) snooze(o.startUp ? 'startup' : o.time, c);
+		}
+		c.onkeyup = e => {
+			if (c.classList.contains('disabled') || c.classList.contains('always-disabled')) return;
+			if (e.which === 13 || e.which === 32) snooze(o.startUp ? 'startup' : o.time, c);
+		}
 		return c
 	})));
 	document.querySelectorAll('.section.choices .choice select').forEach(s => s.dispatchEvent(new Event('change')));
@@ -284,13 +334,14 @@ async function buildRepeatCustomChoice() {
 				isValid = true;
 			}
 		} else if (date.selectedDates.length) {
-			var dates = date.selectedDates, isValid = true;
+			var dates = date.selectedDates;
+			isValid = true;
 			document.querySelector('.date-display').innerText = dates.length === 1 ? `${dates.map(d => getOrdinal(dayjs(d).format('D'))).join(', ')} of every month` : `${dates.length} days every month`;
 		} 
 		document.querySelectorAll('.repeat-time-wrapper .action').forEach(a => {
 			var action = a.getAttribute('data-value'), actionValue = dayjs();
-			if (action == 'morning') actionValue = dayjs().startOf('d').add(config.morning[0], 'h').add(config.morning[1], 'm');
-			if (action == 'evening') actionValue = dayjs().startOf('d').add(config.evening[0], 'h').add(config.evening[1], 'm');
+			if (action === 'morning') actionValue = dayjs().startOf('d').add(config.morning[0], 'h').add(config.morning[1], 'm');
+			if (action === 'evening') actionValue = dayjs().startOf('d').add(config.evening[0], 'h').add(config.evening[1], 'm');
 			a.classList.toggle('disabled', dayjs(time.selectedDates).format('HHmm') === actionValue.format('HHmm'));
 		});
 		if (isValid) {
@@ -318,8 +369,8 @@ async function buildRepeatCustomChoice() {
 	document.querySelectorAll('.repeat-time-wrapper .action').forEach(a => a.addEventListener('click', _ => {
 		if (a.classList.contains('disabled')) return;
 		var action = a.getAttribute('data-value'), actionValue = dayjs();
-		if (action == 'morning') actionValue = dayjs().startOf('d').add(config.morning[0], 'h').add(config.morning[1], 'm');
-		if (action == 'evening') actionValue = dayjs().startOf('d').add(config.evening[0], 'h').add(config.evening[1], 'm');
+		if (action === 'morning') actionValue = dayjs().startOf('d').add(config.morning[0], 'h').add(config.morning[1], 'm');
+		if (action === 'evening') actionValue = dayjs().startOf('d').add(config.evening[0], 'h').add(config.evening[1], 'm');
 		time.setDate(actionValue.toDate());
 		validate();
 	}));
@@ -332,8 +383,8 @@ async function buildRepeatCustomChoice() {
 		e.target.classList.add('active');
 
 		document.querySelectorAll('.repeat-section > div.r-section').forEach(rdw => rdw.classList.add('hidden'));
-		if (e.target.getAttribute('data-type') == 'weekly') document.querySelector('.repeat-week-wrapper').classList.remove('hidden');
-		if (e.target.getAttribute('data-type') == 'monthly') {
+		if (e.target.getAttribute('data-type') === 'weekly') document.querySelector('.repeat-week-wrapper').classList.remove('hidden');
+		if (e.target.getAttribute('data-type') === 'monthly') {
 			document.querySelector('.repeat-month-wrapper').classList.remove('hidden');
 			var m = document.querySelector('.repeat-month-wrapper'), days = Array.from(m.querySelectorAll('.dayContainer .f-day:not(.f-disabled):not(.nextMonthDay)'));
 			var bounds = days.map(d => d.getBoundingClientRect()).map((b, i) => ({index: i, left: b.left, right: b.right, top: b.top, bottom: b.bottom}));
@@ -343,13 +394,13 @@ async function buildRepeatCustomChoice() {
 				});
 				validate();
 			}
-			var selectMultipleDates = e => {
+			var selectMultipleDates = evt => {
 				clearTimeout(debounce);
-				debounce = setTimeout(_ => func(e.clientX, e.clientY), 15);
+				debounce = setTimeout(_ => func(evt.clientX, evt.clientY), 15);
 			}
-			m.addEventListener('mousedown', e => {e.preventDefault(); m.addEventListener('mouseover', selectMultipleDates)});
-			m.addEventListener('mouseup', e => {e.preventDefault(); m.removeEventListener('mouseover', selectMultipleDates)});
-			m.addEventListener('mouseleave', e => {m.removeEventListener('mouseover', selectMultipleDates)});
+			m.addEventListener('mousedown', evt => {evt.preventDefault(); m.addEventListener('mouseover', selectMultipleDates)});
+			m.addEventListener('mouseup', evt => {evt.preventDefault(); m.removeEventListener('mouseover', selectMultipleDates)});
+			m.addEventListener('mouseleave', _ => {m.removeEventListener('mouseover', selectMultipleDates)});
 		}
 		validate();
 	}));
@@ -401,8 +452,8 @@ async function buildCustomChoice() {
 	var submitButton = wrapInDiv({
 		classList: 'submit-btn disabled',
 		innerText: 'snoozz',
-		onclick: e => {
-			if (e.target.classList.contains('disabled') || !validate()) return;
+		onclick: async e => {
+			if (e.target.classList.contains('disabled') || !(await validate())) return;
 			snooze(getDateTime(), customChoice)
 		}
 	});
@@ -429,7 +480,7 @@ async function buildCustomChoice() {
 			document.querySelector('.keyboard').classList.remove('show');
 		}
 	}, wrapInDiv('', icon, label), wrapInDiv('custom-info', wrapInDiv('display', wrapInDiv('date-display'), wrapInDiv('time-display')), submitButton));
-	document.querySelector('.section.special-choices').prepend(customChoice);
+	document.querySelector('.section.choices').append(customChoice);
 	customChoice.setAttribute('data-repeat-id', 'custom');
 	customChoice.addEventListener('mouseover', _ => customChoice.classList.add('really-focused'))
 	customChoice.addEventListener('mouseout', _ => customChoice.classList.remove('really-focused'))
@@ -448,7 +499,7 @@ async function buildCustomChoice() {
 		if (Math.abs(amount) > 1000) {
 			date.setDate(dayjs(date.selectedDates).add(amount, 'm').toDate());
 		} else {
-			if (dayjs(time.selectedDates).add(amount, 'm').dayOfYear() != dayjs(time.selectedDates).dayOfYear()) {
+			if (dayjs(time.selectedDates).add(amount, 'm').dayOfYear() !== dayjs(time.selectedDates).dayOfYear()) {
 				date.setDate(dayjs(date.selectedDates).add(amount < 0 ? -1 : 1, 'd').toDate());
 			}
 			time.setDate(dayjs(time.selectedDates).add(amount, 'm').toDate());
@@ -479,54 +530,60 @@ async function modify(time, choice) {
 }
 
 async function snooze(time, choice) {
-	time = ['weekend', 'monday', 'week', 'month'].includes(choice.id) ? await getTimeWithModifier(choice.id) : time;
-	var response, target = document.querySelector('.target.active');
-	if (!['tab', 'window', 'selection', 'group'].includes(target.id)) return;
+	if (snoozeInProgress || choice.classList.contains('disabled') || choice.classList.contains('always-disabled')) return;
+	snoozeInProgress = true;
+	try {
+		time = ['weekend', 'monday', 'week', 'month'].includes(choice.id) ? await getTimeWithModifier(choice.id) : time;
+		var response, target = document.querySelector('.target.active');
+		if (!target || !['tab', 'window', 'selection', 'group'].includes(target.id)) return;
 
-	if (document.getElementById('repeat').checked) {
-		var t, data = {type: choice.getAttribute('data-repeat-id')}
-		data.time = data.type === 'startup' ? [0, 0] : [time.hour(), time.minute()];
-		if (data.type === 'daily') data.time = [dayjs().hour(), dayjs().minute()];
-		if (data.type === 'weekends') data.weekly = [6];
-		if (data.type === 'mondays') data.weekly = [1];
-		if (data.type === 'weekly') data.weekly = [dayjs().day()];
-		if (data.type === 'monthly') data.monthly = [dayjs().date()];
-		if (data.type === 'custom') {
-			var pickr = dayjs(document.getElementById('repeat-time')._flatpickr.selectedDates);
-			data.time = [pickr.hour(), pickr.minute()];
-			console.log(data, document.querySelector('.repeat-interval.active').getAttribute('data-type'));
-			if (document.querySelector('.repeat-interval.active').getAttribute('data-type') === 'weekly') {
-				data.weekly = Array.from(document.querySelectorAll('.day-choice span.active')).map(d => parseInt(d.getAttribute('data-value'))).sort(desc);
+		if (document.getElementById('repeat').checked) {
+			var data = {type: choice.getAttribute('data-repeat-id')}
+			data.time = data.type === 'startup' ? [0, 0] : [time.hour(), time.minute()];
+			if (data.type === 'daily') data.time = [dayjs().hour(), dayjs().minute()];
+			if (data.type === 'weekends') data.weekly = [6];
+			if (data.type === 'mondays') data.weekly = [1];
+			if (data.type === 'weekly') data.weekly = [dayjs().day()];
+			if (data.type === 'monthly') data.monthly = [dayjs().date()];
+			if (data.type === 'custom') {
+				var pickr = dayjs(document.getElementById('repeat-time')._flatpickr.selectedDates);
+				data.time = [pickr.hour(), pickr.minute()];
+				if (document.querySelector('.repeat-interval.active').getAttribute('data-type') === 'weekly') {
+					data.weekly = Array.from(document.querySelectorAll('.day-choice span.active')).map(d => parseInt(d.getAttribute('data-value'))).sort(desc);
+				}
+				if (document.querySelector('.repeat-interval.active').getAttribute('data-type') === 'monthly') {
+					data.monthly = document.getElementById('monthly')._flatpickr.selectedDates.map(d => dayjs(d).date()).sort(desc);
+				}
 			}
-			if (document.querySelector('.repeat-interval.active').getAttribute('data-type') === 'monthly') {
-				data.monthly = document.getElementById('monthly')._flatpickr.selectedDates.map(d => dayjs(d).date()).sort(desc);
+			if ((isInEditMode || isInDupeMode) && getUrlParam('tabId')) {
+				if (parent && parent.deleteTabFromDiv) parent.deleteTabFromDiv(getUrlParam('tabId'));
+				response = await editRecurringSnoozed(getUrlParam('tabId'), data, isInDupeMode);
+				if (!response.edited && !response.duped) return;
+				await displayPreviewAnimation(choice, time.format ? time.format('.HHmm') : '', response.duped ? 'Duplicating...' : 'Going back to sleep');
+				if (parent && parent.closePopupModal) setTimeout(_ => parent.closePopupModal(), closeDelay);
+				return;
 			}
-		}
-		if ((isInEditMode || isInDupeMode) && getUrlParam('tabId')) {
-			if (parent && parent.deleteTabFromDiv) parent.deleteTabFromDiv(getUrlParam('tabId'));
-			response = await editRecurringSnoozed(getUrlParam('tabId'), data, isInDupeMode);
-			if (!response.edited && !response.duped) return;
-			await displayPreviewAnimation(choice, time.format ? time.format('.HHmm') : '', response.duped ? 'Duplicating...' : 'Going back to sleep');
-			if (parent && parent.closePopupModal) setTimeout(_ => parent.closePopupModal(), closeDelay);
-		} else {
 			response = await snoozeRecurring(target.id, data);
+		} else if ((isInEditMode || isInDupeMode) && getUrlParam('tabId')) {
+			await modify(time, choice);
+			return;
+		} else if (target.id === 'tab') {
+			response = await snoozeTab(time);
+		} else if (target.id === 'window') {
+			response = await snoozeWindow(time);
+		} else if (target.id === 'selection') {
+			response = await snoozeWindow(time, true);
 		}
-	} else if ((isInEditMode || isInDupeMode) && getUrlParam('tabId')) {
-		return modify(time, choice);
-	} else if (target.id === 'tab') {
-		response = await snoozeTab(time);
-	} else if (target.id === 'window') {
-		response = await snoozeWindow(time);
-	} else if (target.id === 'selection') {
-		response = await snoozeWindow(time, true);
+		if (!hasCloseTarget(response)) return;
+		await displayPreviewAnimation(choice, time.format ? time.format('.HHmm') : '', `Snoozing ${target.id}`);
+		await scheduleCloseAfterSnooze(response, closeDelay);
+	} finally {
+		snoozeInProgress = false;
 	}
-	if (!response || (!response.tabId && !response.windowId)) return;
-	await chrome.runtime.sendMessage(Object.assign(response, {close: true, delay: closeDelay}));
-	await displayPreviewAnimation(choice, time.format ? time.format('.HHmm') : '', `Snoozing ${target.id}`)
 }
 
 async function displayPreviewAnimation(choice, time, text = 'Snoozing') {
-	await chrome.runtime.sendMessage({poll: `${choice.id}${time}`});
+	await sendRuntimeMessageSafely({poll: `${choice.id}${time}`});
 	document.body.style.pointerEvents = 'none';
 	choice.classList.add('focused');
 	var preview = document.getElementById('preview');
@@ -552,6 +609,510 @@ async function savePopupOptions() {
 		month: document.querySelector('#month select').value
 	}
 	await saveOptions(o);
+}
+
+// --- Habitica integration ---
+
+var HABITICA_APP_ID = 'snooze-tab-habitica';
+
+async function initHabitica() {
+	var o = await getOptions();
+	var userId = o && o.habiticaUserId;
+	var apiToken = o && o.habiticaApiToken;
+	if (userId && apiToken) {
+		showHabiticaTasksView();
+		fetchHabiticaTasks(userId, apiToken);
+	} else {
+		showHabiticaForm();
+	}
+	document.getElementById('habitica-save-btn').addEventListener('click', onHabiticaSave);
+	document.getElementById('habitica-disconnect-btn').addEventListener('click', onHabiticaDisconnect);
+}
+
+async function onHabiticaSave() {
+	var userId = document.getElementById('habitica-user-id').value.trim();
+	var apiToken = document.getElementById('habitica-api-token').value.trim();
+	var errorEl = document.getElementById('habitica-error');
+	errorEl.textContent = '';
+	if (!userId || !apiToken) {
+		errorEl.textContent = 'Both fields are required.';
+		return;
+	}
+	document.getElementById('habitica-save-btn').disabled = true;
+	document.getElementById('habitica-save-btn').textContent = 'Connecting...';
+	var result = await fetchHabiticaTasksData(userId, apiToken);
+	document.getElementById('habitica-save-btn').disabled = false;
+	document.getElementById('habitica-save-btn').textContent = 'Save & Load Tasks';
+	if (!result.ok) {
+		errorEl.textContent = result.error || 'Failed to connect. Check your credentials.';
+		return;
+	}
+	var o = await getOptions();
+	o.habiticaUserId = userId;
+	o.habiticaApiToken = apiToken;
+	await saveOptions(o);
+	showHabiticaTasksView();
+	renderHabiticaTasks(result.tasks);
+}
+
+async function onHabiticaDisconnect() {
+	var o = await getOptions();
+	delete o.habiticaUserId;
+	delete o.habiticaApiToken;
+	await saveOptions(o);
+	document.getElementById('habitica-user-id').value = '';
+	document.getElementById('habitica-api-token').value = '';
+	document.getElementById('habitica-error').textContent = '';
+	showHabiticaForm();
+}
+
+async function fetchHabiticaTasks(userId, apiToken) {
+	var listEl = document.getElementById('habitica-tasks-list');
+	listEl.innerHTML = '<div class="habitica-loading">Loading tasks...</div>';
+	var result = await fetchHabiticaTasksData(userId, apiToken);
+	if (!result.ok) {
+		listEl.innerHTML = `<div class="habitica-error-inline">${result.error || 'Failed to load tasks.'}</div>`;
+		return;
+	}
+	renderHabiticaTasks(result.tasks);
+}
+
+async function fetchHabiticaTasksData(userId, apiToken) {
+	try {
+		var resp = await fetch('https://habitica.com/api/v3/tasks/user?type=todos', {
+			headers: {
+				'x-api-user': userId,
+				'x-api-key': apiToken,
+				'x-client': userId + '-' + HABITICA_APP_ID
+			}
+		});
+		if (resp.status === 401) return {ok: false, error: 'Invalid credentials.'};
+		if (!resp.ok) return {ok: false, error: 'API error: ' + resp.status};
+		var json = await resp.json();
+		return {ok: true, tasks: json.data || []};
+	} catch (e) {
+		return {ok: false, error: 'Network error. Check your connection.'};
+	}
+}
+
+function renderHabiticaTasks(tasks) {
+	var listEl = document.getElementById('habitica-tasks-list');
+	var countEl = document.getElementById('habitica-tasks-count');
+	var typeOrder = ['todo', 'daily', 'habit', 'reward'];
+	var sorted = tasks.slice().sort((a, b) => typeOrder.indexOf(a.type) - typeOrder.indexOf(b.type));
+	countEl.textContent = tasks.length + ' task' + (tasks.length !== 1 ? 's' : '');
+	if (!sorted.length) {
+		listEl.innerHTML = '<div class="habitica-empty">No tasks found.</div>';
+		return;
+	}
+	listEl.innerHTML = '';
+	var currentType = null;
+	sorted.forEach(task => {
+		if (task.type !== currentType) {
+			currentType = task.type;
+			var header = document.createElement('div');
+			header.className = 'habitica-type-header';
+			header.textContent = task.type.charAt(0).toUpperCase() + task.type.slice(1) + 's';
+			listEl.appendChild(header);
+		}
+		var item = document.createElement('div');
+		item.className = 'habitica-task-item habitica-task-' + task.type;
+		item.setAttribute('data-task-id', task.id);
+		item.title = 'Click to start Pomodoro';
+		item.style.cursor = 'pointer';
+		if (task.type === 'daily' && task.isDue === false) item.classList.add('habitica-task-done');
+		var title = document.createElement('span');
+		title.className = 'habitica-task-text';
+		title.textContent = task.text;
+		item.appendChild(title);
+		if (task.notes) {
+			var notes = document.createElement('span');
+			notes.className = 'habitica-task-notes';
+			notes.textContent = task.notes;
+			item.appendChild(notes);
+		}
+		item.addEventListener('click', _ => openPomodoro(task.id, task.text));
+		listEl.appendChild(item);
+	});
+	initPomodoroBar();
+}
+
+function showHabiticaForm() {
+	document.getElementById('habitica-credentials-form').classList.remove('hidden');
+	document.getElementById('habitica-tasks-view').classList.add('hidden');
+}
+
+function showHabiticaTasksView() {
+	document.getElementById('habitica-credentials-form').classList.add('hidden');
+	document.getElementById('habitica-tasks-view').classList.remove('hidden');
+}
+
+// --- Clock ---
+
+function startClock() {
+	var el = document.getElementById('popup-clock');
+	var tick = _ => { el.textContent = dayjs().format('HH:mm, ddd'); };
+	tick();
+	setInterval(tick, 1000);
+}
+
+// --- Pomodoro (inline bar in Habitica panel, kept for backward compat) ---
+
+var pomodoroState = {taskId: null, taskText: '', seconds: 25 * 60, running: false, interval: null, iconMinutes: null};
+
+function initPomodoroBar() {
+	document.getElementById('pomodoro-start-btn').addEventListener('click', togglePomodoro);
+	document.getElementById('pomodoro-reset-btn').addEventListener('click', resetPomodoro);
+	document.getElementById('pomodoro-close-btn').addEventListener('click', closePomodoro);
+}
+
+function openPomodoro(taskId, taskText) {
+	if (pomodoroState.taskId !== taskId) {
+		resetPomodoro();
+		pomodoroState.taskId = taskId;
+		pomodoroState.taskText = taskText;
+		pomodoroState.seconds = 25 * 60;
+	}
+	document.getElementById('pomodoro-task-label').textContent = taskText;
+	document.getElementById('pomodoro-time').textContent = formatPomodoroTime(pomodoroState.seconds);
+	document.getElementById('pomodoro-time').classList.remove('done');
+	document.getElementById('pomodoro-bar').classList.remove('hidden');
+	document.querySelectorAll('.habitica-task-item').forEach(el => el.classList.remove('pomodoro-active'));
+	var activeItem = document.querySelector(`.habitica-task-item[data-task-id="${taskId}"]`);
+	if (activeItem) activeItem.classList.add('pomodoro-active');
+}
+
+function togglePomodoro() {
+	if (pomodoroState.running) {
+		clearInterval(pomodoroState.interval);
+		pomodoroState.running = false;
+		document.getElementById('pomodoro-start-btn').textContent = '▶';
+		updatePomodoroActionIcon(pomodoroState);
+	} else {
+		pomodoroState.running = true;
+		document.getElementById('pomodoro-start-btn').textContent = '⏸';
+		updatePomodoroActionIcon(pomodoroState);
+		pomodoroState.interval = setInterval(_ => {
+			pomodoroState.seconds--;
+			document.getElementById('pomodoro-time').textContent = formatPomodoroTime(pomodoroState.seconds);
+			if (pomodoroState.seconds <= 0) {
+				clearInterval(pomodoroState.interval);
+				pomodoroState.running = false;
+				document.getElementById('pomodoro-start-btn').textContent = '▶';
+				document.getElementById('pomodoro-time').textContent = 'Done!';
+				document.getElementById('pomodoro-time').classList.add('done');
+				updatePomodoroActionIcon(pomodoroState);
+				chrome.notifications && chrome.notifications.create('pomodoro-done', {
+					type: 'basic',
+					iconUrl: chrome.runtime.getURL('icons/logo-128.png'),
+					title: 'Pomodoro done!',
+					message: pomodoroState.taskText
+				});
+			} else {
+				updatePomodoroActionIcon(pomodoroState);
+			}
+		}, 1000);
+	}
+}
+
+function resetPomodoro() {
+	clearInterval(pomodoroState.interval);
+	pomodoroState.running = false;
+	pomodoroState.seconds = 25 * 60;
+	pomodoroState.iconMinutes = null;
+	document.getElementById('pomodoro-start-btn').textContent = '▶';
+	document.getElementById('pomodoro-time').textContent = formatPomodoroTime(pomodoroState.seconds);
+	document.getElementById('pomodoro-time').classList.remove('done');
+	updatePomodoroActionIcon(pomodoroState);
+}
+
+function closePomodoro() {
+	clearInterval(pomodoroState.interval);
+	pomodoroState.running = false;
+	pomodoroState.taskId = null;
+	pomodoroState.iconMinutes = null;
+	document.getElementById('pomodoro-bar').classList.add('hidden');
+	document.querySelectorAll('.habitica-task-item').forEach(el => el.classList.remove('pomodoro-active'));
+	updatePomodoroActionIcon(pomodoroState);
+}
+
+var formatPomodoroTime = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+
+function updatePomodoroActionIcon(state) {
+	var minutesLeft = state.running ? Math.max(1, Math.ceil(state.seconds / 60)) : null;
+	if (state.iconMinutes === minutesLeft) return;
+	state.iconMinutes = minutesLeft;
+	setPomodoroActionIcon(state.seconds, state.running);
+}
+
+// --- Pomodoro Panel (full tab) ---
+
+var POMO_DURATION = 25 * 60;
+var POMO_OPEN_TAB_DURATION = 24 * 60;
+var pomoPanel = {
+	taskId: null, taskText: '', seconds: POMO_DURATION,
+	running: false, interval: null, initialized: false, iconMinutes: null,
+	openTabOnFinish: false, finishTab: null
+};
+
+async function getPomoStats() {
+	var p = await new Promise(r => chrome.storage.local.get('pomoStats', r));
+	return p.pomoStats || {done: 0, failed: 0};
+}
+async function savePomoStats(s) {
+	return new Promise(r => chrome.storage.local.set({pomoStats: s}, r));
+}
+
+async function initPomoPanel() {
+	if (pomoPanel.initialized) return;
+	pomoPanel.initialized = true;
+
+	document.getElementById('pomo-start-btn').addEventListener('click', pomoPanelToggle);
+	document.getElementById('pomo-reset-btn').addEventListener('click', pomoPanelReset);
+	document.getElementById('pomo-open-tab-on-finish').addEventListener('change', e => {
+		pomoPanel.openTabOnFinish = e.target.checked;
+		pomoPanel.finishTab = null;
+		if (!pomoPanel.running) pomoPanelReset();
+	});
+	document.getElementById('pomo-habitica-link').addEventListener('click', _ => {
+		document.getElementById('habitica-tab-button').click();
+	});
+
+	document.getElementById('pomo-modal-done').addEventListener('click', _ => pomoPanelFinish('done'));
+	document.getElementById('pomo-modal-fail').addEventListener('click', _ => pomoPanelFinish('failed'));
+	document.getElementById('pomo-modal-relaunch').addEventListener('click', _ => {
+		document.getElementById('pomo-modal').classList.add('hidden');
+		pomoPanelReset();
+		pomoPanelToggle();
+	});
+	document.getElementById('pomo-modal-postpone').addEventListener('click', _ => {
+		document.getElementById('pomo-modal').classList.add('hidden');
+		pomoPanel.seconds = 5 * 60;
+		pomoPanelUpdateDisplay();
+		pomoPanelToggle();
+	});
+
+	await pomoPanelRefreshStats();
+	populatePomoPanelTasks();
+	pomoPanelReset();
+}
+
+async function pomoPanelFinish(result) {
+	document.getElementById('pomo-modal').classList.add('hidden');
+	var stats = await getPomoStats();
+	stats[result] = (stats[result] || 0) + 1;
+	await savePomoStats(stats);
+	await pomoPanelRefreshStats();
+	pomoPanelReset();
+}
+
+async function pomoPanelRefreshStats() {
+	var s = await getPomoStats();
+	document.getElementById('pomo-stat-done').textContent = `🥫 ${s.done || 0}`;
+	document.getElementById('pomo-stat-fail').textContent = `☠️ ${s.failed || 0}`;
+}
+
+function getPomoPanelDuration() {
+	return pomoPanel.openTabOnFinish ? POMO_OPEN_TAB_DURATION : POMO_DURATION;
+}
+
+async function rememberPomoFinishTab() {
+	if (!pomoPanel.openTabOnFinish || pomoPanel.finishTab) return;
+	var tab = await getTabsInWindow(true);
+	if (!tab || !tab.url || !isValid(tab)) return;
+	pomoPanel.finishTab = {url: tab.url, title: tab.title || tab.url};
+}
+
+function openPomoFinishTab() {
+	if (!pomoPanel.openTabOnFinish || !pomoPanel.finishTab || !pomoPanel.finishTab.url) return;
+	chrome.tabs.create({url: pomoPanel.finishTab.url, active: true});
+}
+
+async function pomoPanelToggle() {
+	if (pomoPanel.running) {
+		clearInterval(pomoPanel.interval);
+		pomoPanel.running = false;
+		document.getElementById('pomo-start-btn').textContent = 'Start';
+		document.getElementById('pomo-open-tab-on-finish').disabled = false;
+		updatePomodoroActionIcon(pomoPanel);
+	} else {
+		if (!pomoPanel.taskId) {
+			document.getElementById('pomo-selected-task').style.color = '#DF4E76';
+			document.getElementById('pomo-selected-task').textContent = 'Pick a task first!';
+			return;
+		}
+		await rememberPomoFinishTab();
+		pomoPanel.running = true;
+		document.getElementById('pomo-start-btn').textContent = 'Pause';
+		document.getElementById('pomo-open-tab-on-finish').disabled = true;
+		updatePomodoroActionIcon(pomoPanel);
+		var total = pomoPanel.seconds;
+		var circumference = 326.7;
+		pomoPanel.interval = setInterval(_ => {
+			pomoPanel.seconds--;
+			pomoPanelUpdateDisplay();
+			var progress = pomoPanel.seconds / total;
+			document.getElementById('pomo-ring-fg').style.strokeDashoffset = circumference * (1 - progress);
+			if (pomoPanel.seconds <= 0) {
+				clearInterval(pomoPanel.interval);
+				pomoPanel.running = false;
+				document.getElementById('pomo-start-btn').textContent = 'Start';
+				updatePomodoroActionIcon(pomoPanel);
+				pomoPanelOnFinish();
+			} else {
+				updatePomodoroActionIcon(pomoPanel);
+			}
+		}, 1000);
+	}
+}
+
+function pomoPanelReset() {
+	clearInterval(pomoPanel.interval);
+	pomoPanel.running = false;
+	pomoPanel.seconds = getPomoPanelDuration();
+	pomoPanel.finishTab = null;
+	pomoPanel.iconMinutes = null;
+	document.getElementById('pomo-start-btn').textContent = 'Start';
+	document.getElementById('pomo-open-tab-on-finish').disabled = false;
+	document.getElementById('pomo-ring-fg').style.strokeDashoffset = 0;
+	pomoPanelUpdateDisplay();
+	updatePomodoroActionIcon(pomoPanel);
+}
+
+function pomoPanelUpdateDisplay() {
+	document.getElementById('pomo-time-display').textContent = formatPomodoroTime(pomoPanel.seconds);
+}
+
+function pomoPanelOnFinish() {
+	openPomoFinishTab();
+	try { new Audio(chrome.runtime.getURL('sounds/appointed.mp3')).play(); } catch(e) {
+		// Audio is optional when the browser blocks autoplay.
+	}
+	chrome.notifications && chrome.notifications.create('pomo-panel-done', {
+		type: 'basic',
+		iconUrl: chrome.runtime.getURL('icons/logo-128.png'),
+		title: '🍅 Pomodoro done!',
+		message: pomoPanel.taskText
+	});
+	document.getElementById('pomo-modal-task').textContent = pomoPanel.taskText;
+	document.getElementById('pomo-modal').classList.remove('hidden');
+}
+
+function populatePomoPanelTasks() {
+	var listEl = document.getElementById('pomo-task-list');
+	var taskItems = document.querySelectorAll('.habitica-task-item[data-task-id]');
+	if (!taskItems.length) {
+		listEl.innerHTML = '<div class="pomo-empty">No Habitica tasks loaded. Go to Habitica tab first.</div>';
+		return;
+	}
+	listEl.innerHTML = '';
+	taskItems.forEach(item => {
+		var id = item.getAttribute('data-task-id');
+		var text = item.querySelector('.habitica-task-text') ? item.querySelector('.habitica-task-text').textContent : id;
+		var type = item.className.match(/habitica-task-(\w+)/);
+		type = type ? type[1] : '';
+
+		var row = document.createElement('div');
+		row.className = 'pomo-task-row';
+		if (pomoPanel.taskId === id) row.classList.add('selected');
+
+		var badge = document.createElement('span');
+		badge.className = 'pomo-task-type-badge';
+		badge.textContent = type;
+
+		var label = document.createElement('span');
+		label.textContent = text;
+
+		row.append(badge, label);
+		row.addEventListener('click', _ => {
+			pomoPanel.taskId = id;
+			pomoPanel.taskText = text;
+			document.querySelectorAll('.pomo-task-row').forEach(r => r.classList.remove('selected'));
+			row.classList.add('selected');
+			document.getElementById('pomo-selected-task').textContent = text;
+			document.getElementById('pomo-selected-task').style.color = '';
+			pomoPanelReset();
+		});
+		listEl.appendChild(row);
+	});
+}
+
+// --- Bookmarks ---
+
+async function getBookmarks() {
+	var p = await new Promise(r => chrome.storage.local.get('snoozeBookmarks', r));
+	return (p && p.snoozeBookmarks) || [];
+}
+
+async function saveBookmarks(list) {
+	return new Promise(r => chrome.storage.local.set({snoozeBookmarks: list}, r));
+}
+
+async function initBookmarks() {
+	renderBookmarks();
+	document.getElementById('bookmark-add-btn').addEventListener('click', async _ => {
+		var bm = await getBookmarks();
+		if (bm.length >= 10) {
+			alert('You already have 10 bookmarks. Remove one first.');
+			return;
+		}
+		var tab = await getTabsInWindow(true);
+		if (!tab || !tab.url || !isValid(tab)) return;
+		if (bm.some(b => b.url === tab.url)) return;
+		bm.push({url: tab.url, title: tab.title || tab.url, favicon: tab.favIconUrl || ''});
+		await saveBookmarks(bm);
+		renderBookmarks();
+	});
+}
+
+async function renderBookmarks() {
+	var list = document.getElementById('bookmarks-list');
+	var bm = await getBookmarks();
+	list.innerHTML = '';
+	if (!bm.length) {
+		list.innerHTML = '<div class="bookmarks-empty">No bookmarks yet. Add the current tab above.</div>';
+		return;
+	}
+	bm.forEach((b, i) => {
+		var item = document.createElement('div');
+		item.className = 'bookmark-item';
+
+		var num = document.createElement('span');
+		num.className = 'bookmark-num';
+		num.textContent = i === 9 ? '0' : String(i + 1);
+
+		var favicon = document.createElement('img');
+		favicon.className = 'bookmark-favicon';
+		favicon.src = b.favicon || getFaviconUrl(b.url);
+		favicon.onerror = _ => { favicon.src = '../icons/unknown.png'; };
+
+		var title = document.createElement('span');
+		title.className = 'bookmark-title';
+		title.textContent = b.title;
+
+		var url = document.createElement('span');
+		url.className = 'bookmark-url';
+		url.textContent = getHostname(b.url) || b.url;
+
+		var remove = document.createElement('span');
+		remove.className = 'bookmark-remove';
+		remove.textContent = '×';
+		remove.title = 'Remove';
+		remove.addEventListener('click', async e => {
+			e.stopPropagation();
+			var updated = (await getBookmarks()).filter((_, j) => j !== i);
+			await saveBookmarks(updated);
+			renderBookmarks();
+		});
+
+		item.addEventListener('click', _ => {
+			chrome.tabs.create({url: b.url, active: true});
+			setTimeout(_ => window.close(), 100);
+		});
+
+		item.append(num, favicon, title, url, remove);
+		list.appendChild(item);
+	});
 }
 
 window.onload = init
