@@ -615,8 +615,10 @@ async function savePopupOptions() {
 
 var HABITICA_APP_ID = 'snooze-tab-habitica';
 var habiticaTasks = [];
+var habiticaTasksRevision = 0;
 var habitTrackerInitialized = false;
 var habitTrackerSaveQueue = Promise.resolve();
+var pomoTaskCreateInFlight = false;
 
 function getPomodoroTasks() {
 	return habiticaTasks.slice();
@@ -674,6 +676,7 @@ async function onHabiticaDisconnect() {
 	document.getElementById('habitica-api-token').value = '';
 	document.getElementById('habitica-error').textContent = '';
 	habiticaTasks = [];
+	habiticaTasksRevision++;
 	setHabiticaNavigationState(false);
 	if (habitTrackerInitialized) {
 		document.getElementById('habits-calendar').innerHTML = '';
@@ -691,8 +694,10 @@ function setHabiticaNavigationState(isConnected) {
 
 async function fetchHabiticaTasks(userId, apiToken) {
 	var listEl = document.getElementById('habitica-tasks-list');
+	var requestedAtRevision = habiticaTasksRevision;
 	listEl.innerHTML = '<div class="habitica-loading">Loading dailies...</div>';
 	var result = await fetchHabiticaTasksData(userId, apiToken);
+	if (requestedAtRevision !== habiticaTasksRevision) return;
 	if (!result.ok) {
 		listEl.innerHTML = `<div class="habitica-error-inline">${result.error || 'Failed to load dailies.'}</div>`;
 		return;
@@ -720,6 +725,7 @@ async function fetchHabiticaTasksData(userId, apiToken) {
 
 function renderHabiticaTasks(tasks) {
 	habiticaTasks = tasks.slice();
+	habiticaTasksRevision++;
 	var listEl = document.getElementById('habitica-tasks-list');
 	var countEl = document.getElementById('habitica-tasks-count');
 	var sorted = tasks.slice().sort((a, b) => {
@@ -818,12 +824,15 @@ async function refreshHabitTracker() {
 		return;
 	}
 	status.textContent = 'Loading habits…';
+	var requestedAtRevision = habiticaTasksRevision;
 	var result = await fetchHabiticaTasksData(options.habiticaUserId, options.habiticaApiToken);
+	if (requestedAtRevision !== habiticaTasksRevision) return;
 	if (!result.ok) {
 		status.textContent = result.error || 'Could not load habits.';
 		return;
 	}
 	habiticaTasks = result.tasks;
+	habiticaTasksRevision++;
 	status.textContent = '';
 	await renderHabitTracker();
 }
@@ -1063,9 +1072,7 @@ async function initPomoPanel() {
 		pomoPanel.finishTab = null;
 		if (!pomoPanel.running) await pomoPanelReset();
 	});
-	document.getElementById('pomo-habitica-link').addEventListener('click', _ => {
-		document.getElementById('habitica-tab-button').click();
-	});
+	document.getElementById('pomo-add-task-form').addEventListener('submit', addPomodoroHabiticaTask);
 
 	document.getElementById('pomo-modal-done').addEventListener('click', _ => pomoPanelFinish('done'));
 	document.getElementById('pomo-modal-fail').addEventListener('click', _ => pomoPanelFinish('failed'));
@@ -1099,6 +1106,65 @@ async function initPomoPanel() {
 	populatePomoPanelTasks();
 	if (pomoPanel.running) startPomoPanelTicker();
 	else pomoPanelUpdateDisplay();
+}
+
+async function createHabiticaDaily(userId, apiToken, text) {
+	try {
+		var response = await fetch('https://habitica.com/api/v3/tasks/user', {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				'x-api-user': userId,
+				'x-api-key': apiToken,
+				'x-client': userId + '-' + HABITICA_APP_ID
+			},
+			body: JSON.stringify({text, type: 'daily'})
+		});
+		var payload = await response.json().catch(_ => ({}));
+		if (response.status === 401) return {ok: false, error: 'Habitica credentials are invalid.'};
+		if (!response.ok) return {ok: false, error: payload.message || `Habitica error: ${response.status}`};
+		return {ok: true, task: payload.data};
+	} catch (error) {
+		return {ok: false, error: 'Could not reach Habitica. Check your connection.'};
+	}
+}
+
+async function addPomodoroHabiticaTask(event) {
+	event.preventDefault();
+	var input = document.getElementById('pomo-new-task');
+	var button = document.getElementById('pomo-add-task-btn');
+	var status = document.getElementById('pomo-add-task-status');
+	var text = input.value.trim();
+	if (!text || pomoTaskCreateInFlight) return;
+	pomoTaskCreateInFlight = true;
+	button.disabled = true;
+	try {
+		var options = await getOptions();
+		if (!options || !options.habiticaUserId || !options.habiticaApiToken) {
+			status.textContent = 'Connect Habitica before adding a daily.';
+			return;
+		}
+		status.textContent = 'Adding…';
+		var result = await createHabiticaDaily(options.habiticaUserId, options.habiticaApiToken, text);
+		if (!result.ok || !result.task) {
+			status.textContent = result.error || 'Habitica did not return the new daily.';
+			return;
+		}
+		habiticaTasks.push(result.task);
+		habiticaTasks.sort((a, b) => (a.text || '').localeCompare(b.text || ''));
+		habiticaTasksRevision++;
+		input.value = '';
+		status.textContent = 'Daily added.';
+		populatePomoPanelTasks();
+		if (habitTrackerInitialized) {
+			document.getElementById('habits-status').textContent = '';
+			await renderHabitTracker();
+		}
+		input.focus();
+	} finally {
+		pomoTaskCreateInFlight = false;
+		button.disabled = false;
+	}
 }
 
 async function pomoPanelFinish(result) {

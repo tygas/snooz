@@ -164,11 +164,16 @@
 			<div class="pomo-tasks-col">
 				<div class="pomo-task-heading">
 					<div class="pomo-section-label">Pick a task from <a href="https://habitica.com" target="_blank" rel="noreferrer noopener">Habitica</a></div>
-					<button id="pomo-habitica-link" class="pomo-habitica-link" type="button">Habitica</button>
 				</div>
 				<div id="pomo-task-list" class="pomo-task-list">
 					<div class="pomo-empty">Load Habitica first.</div>
 				</div>
+				<form id="pomo-add-task-form" class="pomo-add-task-form">
+					<label class="visually-hidden" for="pomo-new-task">New Habitica daily</label>
+					<input id="pomo-new-task" type="text" maxlength="255" placeholder="Add a new daily…" autocomplete="off" required>
+					<button id="pomo-add-task-btn" type="submit">Add</button>
+				</form>
+				<div id="pomo-add-task-status" class="pomo-add-task-status" aria-live="polite"></div>
 			</div>
 			<!-- Right: timer + stats -->
 			<div class="pomo-timer-col">
