@@ -33,20 +33,35 @@ img {
     font-weight: 700;
     color: var(--ink-muted);
     white-space: nowrap;
-    padding: 0 .5rem;
+    padding: 0 .25rem;
 }
 
 .popup-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: .25rem;
     border: none;
     border-bottom: 3px solid transparent;
     border-radius: 0;
-    padding: .7rem .8rem .55rem;
+    padding: .7rem .5rem .55rem;
     font: inherit;
+    font-size: .88rem;
     font-weight: 700;
     color: var(--ink-muted);
     background: transparent;
     cursor: pointer;
     transition: border-color .2s ease-in-out, color .2s ease-in-out, background-color .2s ease-in-out;
+}
+
+.popup-tab-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: .85rem;
+    height: .85rem;
+    color: var(--accent);
+    font-size: .82rem;
+    line-height: 1;
 }
 
 .popup-tab.active,
@@ -1102,10 +1117,8 @@ body.show-shortcuts .choice div, body.show-shortcuts .custom-choice div, body.sh
     gap: 1rem;
     margin: .25rem;
     padding: 1rem;
-    border-radius: .55rem;
-    color: #f8fbff;
-    background: linear-gradient(135deg, #173d52 0%, #267792 100%);
-    box-shadow: 0 16px 34px rgba(23, 61, 82, .2);
+    color: var(--color);
+    background: transparent;
 }
 
 .blocklist-title {
@@ -1117,13 +1130,13 @@ body.show-shortcuts .choice div, body.show-shortcuts .custom-choice div, body.sh
 .blocklist-description {
     margin: 0;
     font-size: .8rem;
-    color: rgba(255, 255, 255, .76);
+    color: var(--ink-muted);
 }
 
 .blocklist-add-btn {
     flex: 0 0 auto;
     padding: .6rem .85rem;
-    border: 1px solid rgba(255, 255, 255, .3);
+    border: 1px solid rgba(23, 61, 82, .18);
     border-radius: .4rem;
     font: inherit;
     font-size: .82rem;
