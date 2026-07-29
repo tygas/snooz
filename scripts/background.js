@@ -42,6 +42,50 @@ chrome.storage.onChanged.addListener(async changes => {
 		await updateBadge(changes.snoozed.newValue);
 		await wakeUpTask(changes.snoozed.newValue);
 	}
+	if (changes.focusPomodoro && isPomodoroRunning(changes.focusPomodoro.newValue)) {
+		await closeBlockedTabs();
+	}
+	if (changes.focusBlocklist) {
+		var blockingState = await getFocusBlockingState();
+		if (isPomodoroRunning(blockingState.pomodoro)) await closeBlockedTabs();
+	}
+});
+
+async function getFocusBlockingState() {
+	var stored = await new Promise(resolve => chrome.storage.local.get(['focusBlocklist', 'focusPomodoro'], resolve));
+	return {
+		blocklist: Array.isArray(stored.focusBlocklist) ? stored.focusBlocklist : [],
+		pomodoro: stored.focusPomodoro || null
+	};
+}
+
+function isBlockedFocusUrl(url, blocklist) {
+	if (!isBlockableUrl(url)) return false;
+	var hostname = normalizeBlockedHostname(url);
+	return blocklist.some(entry => hostname === entry.hostname || hostname.endsWith(`.${entry.hostname}`));
+}
+
+async function closeTabIfFocusBlocked(tab, cachedState) {
+	if (!tab || tab.id == null || !tab.url) return false;
+	var state = cachedState || await getFocusBlockingState();
+	if (!isPomodoroRunning(state.pomodoro) || !isBlockedFocusUrl(tab.url, state.blocklist)) return false;
+	await removeTabsById(tab.id);
+	return true;
+}
+
+async function closeBlockedTabs() {
+	var [tabs, state] = await Promise.all([
+		new Promise(resolve => chrome.tabs.query({}, resolve)),
+		getFocusBlockingState()
+	]);
+	await Promise.all(tabs.map(tab => closeTabIfFocusBlocked(tab, state)));
+}
+
+chrome.tabs.onCreated.addListener(tab => closeTabIfFocusBlocked(tab).catch(error => console.error('Focus block failed:', error)));
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+	if (changeInfo.url || changeInfo.status === 'loading') {
+		closeTabIfFocusBlocked(tab).catch(error => console.error('Focus block failed:', error));
+	}
 });
 
 if (chrome.notifications) chrome.notifications.onClicked.addListener(async id => {

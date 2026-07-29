@@ -15,6 +15,8 @@
 		<button class="popup-tab" id="habitica-tab-button" type="button" role="tab" aria-selected="false" aria-controls="habitica-panel" data-panel="habitica-panel">Habitica</button>
 		<button class="popup-tab" id="bookmarks-tab-button" type="button" role="tab" aria-selected="false" aria-controls="bookmarks-panel" data-panel="bookmarks-panel">Bookmarks</button>
 		<button class="popup-tab" id="pomodoro-tab-button" type="button" role="tab" aria-selected="false" aria-controls="pomodoro-panel" data-panel="pomodoro-panel">Pomodoro</button>
+		<button class="popup-tab" id="habits-tab-button" type="button" role="tab" aria-selected="false" aria-controls="habits-panel" data-panel="habits-panel">Habit tracker</button>
+		<button class="popup-tab" id="blocklist-tab-button" type="button" role="tab" aria-selected="false" aria-controls="blocklist-panel" data-panel="blocklist-panel">Blocklist</button>
 		<span id="popup-clock" class="popup-clock"></span>
 	</div>
 
@@ -126,7 +128,7 @@
 				<input id="habitica-api-token" type="password" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off" />
 			</div>
 			<div class="habitica-form-actions">
-				<button id="habitica-save-btn" type="button">Save &amp; Load Tasks</button>
+				<button id="habitica-save-btn" type="button">Save &amp; Load Dailies</button>
 				<span id="habitica-error" class="habitica-error"></span>
 			</div>
 		</div>
@@ -150,8 +152,8 @@
 
 	<div id="bookmarks-panel" class="popup-panel" role="tabpanel" aria-labelledby="bookmarks-tab-button" hidden>
 		<div class="bookmarks-header">
-			<button id="bookmark-add-btn" type="button" class="bookmark-add-btn">+ Add Current Tab</button>
-			<span class="bookmarks-hint">Open with Option+Command+[1–9,0]</span>
+			<button id="bookmark-add-btn" type="button" class="bookmark-add-btn">Add Current Tab</button>
+			<span id="bookmarks-hint" class="bookmarks-hint">Press 1-9 or 0 in this panel</span>
 		</div>
 		<div id="bookmarks-list" class="bookmarks-list"></div>
 	</div>
@@ -190,6 +192,30 @@
 				</div>
 			</div>
 		</div>
+	</div>
+
+	<div id="habits-panel" class="popup-panel" role="tabpanel" aria-labelledby="habits-tab-button" hidden>
+		<div class="habits-header">
+			<div>
+				<h3 class="habits-title">Habit tracker</h3>
+				<p id="habits-week-label" class="habits-week-label"></p>
+			</div>
+			<button id="habits-refresh-btn" class="habits-refresh-btn" type="button">Refresh</button>
+		</div>
+		<div id="habits-status" class="habits-status" aria-live="polite"></div>
+		<div id="habits-calendar" class="habits-calendar"></div>
+	</div>
+
+	<div id="blocklist-panel" class="popup-panel" role="tabpanel" aria-labelledby="blocklist-tab-button" hidden>
+		<div class="blocklist-header">
+			<div>
+				<h3 class="blocklist-title">Focus blocklist</h3>
+				<p class="blocklist-description">Listed sites are closed while a Pomodoro is running.</p>
+			</div>
+			<button id="blocklist-add-btn" class="blocklist-add-btn" type="button">Block current site</button>
+		</div>
+		<div id="blocklist-status" class="blocklist-status" aria-live="polite"></div>
+		<div id="blocklist-list" class="blocklist-list"></div>
 	</div>
 
 	<!-- Pomodoro finish modal -->

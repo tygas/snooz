@@ -66,6 +66,23 @@ async function getKeyBindings() {
     return new Promise(r => chrome.commands.getAll(r));
 }
 
+function normalizeBlockedHostname(value) {
+    try {
+        var candidate = /^https?:\/\//i.test(value) ? value : `https://${value}`;
+        return new URL(candidate).hostname.toLowerCase().replace(/^www\./, '');
+    } catch (error) {
+        return '';
+    }
+}
+
+function isBlockableUrl(url) {
+    return /^https?:\/\//i.test(url || '') && !!normalizeBlockedHostname(url);
+}
+
+function isPomodoroRunning(state, now = Date.now()) {
+    return !!(state && state.running && Number(state.endsAt) > now);
+}
+
 async function getStorageSize() {
     if (getBrowser() !== 'firefox') return new Promise(r => chrome.storage.local.getBytesInUse(r));
     var tabs = await getSnoozedTabs();
@@ -248,6 +265,7 @@ async function setTheme() {
 setTheme();
 
 var HOUR_FORMAT = 12;
+var ACTION_COUNT_BACKGROUND_COLOR = '#8B0000';
 
 async function fetchHourFormat() {
     var t = await getOptions('hourFormat');
@@ -263,7 +281,7 @@ async function updateBadge(cachedTabs, cachedBadge) {
     var action = chrome.action || chrome.browserAction;
     if (!action) return;
     action.setBadgeText({text: num > 0 ? num.toString() : ''});
-    action.setBadgeBackgroundColor({color: '#0072BC'});
+    action.setBadgeBackgroundColor({color: ACTION_COUNT_BACKGROUND_COLOR});
 }
 
 function getActionApi() {
@@ -285,7 +303,7 @@ function createPomodoroIconImageData(minutesLeft, size) {
     var ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
-    var fill = minutesLeft <= 5 ? '#FF6347' : (minutesLeft <= 10 ? '#F97316' : '#F3B845');
+    var fill = ACTION_COUNT_BACKGROUND_COLOR;
     ctx.clearRect(0, 0, size, size);
     ctx.fillStyle = fill;
     ctx.beginPath();

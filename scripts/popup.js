@@ -21,6 +21,7 @@ async function init() {
 	await buildRepeatCustomChoice();
 	setUpPopupTabs();
 	await initHabitica();
+	await initBlocklist();
 	startClock();
 	await initBookmarks();
 
@@ -49,6 +50,7 @@ async function init() {
 	document.getElementById('repeat').addEventListener('change', toggleRepeat);
 
 	document.addEventListener('keyup', e => {
+		if (!document.getElementById('snooze-panel').classList.contains('active')) return;
 		var isOverlayOpen = document.querySelector('.form-overlay').classList.contains('show');
 		if (e.keyCode >= 49 && e.keyCode <= 58 && !isOverlayOpen) {
 			var choices = document.querySelectorAll('.choice');
@@ -84,19 +86,17 @@ async function init() {
 	if ((isInEditMode || isInDupeMode) && parent && parent.resizePopupIframe) parent.resizePopupIframe();
 }
 
-window.addEventListener('beforeunload', _ => {
-	pomodoroState.running = false;
-	pomodoroState.iconMinutes = null;
-	pomoPanel.running = false;
-	pomoPanel.iconMinutes = null;
-	setPomodoroActionIcon(0, false);
-});
 function setUpPopupTabs() {
 	document.querySelectorAll('.popup-tab').forEach(tab => tab.addEventListener('click', _ => {
 		if (tab.dataset.panel === 'pomodoro-panel') {
 			setTimeout(initPomoPanel, 0);
 			setTimeout(populatePomoPanelTasks, 50);
 		}
+		if (tab.dataset.panel === 'bookmarks-panel') {
+			setTimeout(updateBookmarksHint, 0);
+		}
+		if (tab.dataset.panel === 'habits-panel') setTimeout(initHabitTracker, 0);
+		if (tab.dataset.panel === 'blocklist-panel') setTimeout(renderBlocklist, 0);
 		togglePopupTab(tab.dataset.panel);
 	}));
 }
@@ -614,15 +614,24 @@ async function savePopupOptions() {
 // --- Habitica integration ---
 
 var HABITICA_APP_ID = 'snooze-tab-habitica';
+var habiticaTasks = [];
+var habitTrackerInitialized = false;
+var habitTrackerSaveQueue = Promise.resolve();
+
+function getPomodoroTasks() {
+	return habiticaTasks.slice();
+}
 
 async function initHabitica() {
 	var o = await getOptions();
 	var userId = o && o.habiticaUserId;
 	var apiToken = o && o.habiticaApiToken;
 	if (userId && apiToken) {
+		setHabiticaNavigationState(true);
 		showHabiticaTasksView();
 		fetchHabiticaTasks(userId, apiToken);
 	} else {
+		setHabiticaNavigationState(false);
 		showHabiticaForm();
 	}
 	document.getElementById('habitica-save-btn').addEventListener('click', onHabiticaSave);
@@ -642,7 +651,7 @@ async function onHabiticaSave() {
 	document.getElementById('habitica-save-btn').textContent = 'Connecting...';
 	var result = await fetchHabiticaTasksData(userId, apiToken);
 	document.getElementById('habitica-save-btn').disabled = false;
-	document.getElementById('habitica-save-btn').textContent = 'Save & Load Tasks';
+	document.getElementById('habitica-save-btn').textContent = 'Save & Load Dailies';
 	if (!result.ok) {
 		errorEl.textContent = result.error || 'Failed to connect. Check your credentials.';
 		return;
@@ -651,6 +660,7 @@ async function onHabiticaSave() {
 	o.habiticaUserId = userId;
 	o.habiticaApiToken = apiToken;
 	await saveOptions(o);
+	setHabiticaNavigationState(true);
 	showHabiticaTasksView();
 	renderHabiticaTasks(result.tasks);
 }
@@ -663,15 +673,28 @@ async function onHabiticaDisconnect() {
 	document.getElementById('habitica-user-id').value = '';
 	document.getElementById('habitica-api-token').value = '';
 	document.getElementById('habitica-error').textContent = '';
+	habiticaTasks = [];
+	setHabiticaNavigationState(false);
+	if (habitTrackerInitialized) {
+		document.getElementById('habits-calendar').innerHTML = '';
+		document.getElementById('habits-status').textContent = 'Connect Habitica first to load the Pomodoro habits.';
+	}
 	showHabiticaForm();
+}
+
+function setHabiticaNavigationState(isConnected) {
+	document.getElementById('habitica-tab-button').classList.toggle('hidden', isConnected);
+	document.getElementById('habits-tab-button').classList.toggle('hidden', !isConnected);
+	if (isConnected && document.getElementById('habitica-panel').classList.contains('active')) togglePopupTab('pomodoro-panel');
+	if (!isConnected && document.getElementById('habits-panel').classList.contains('active')) togglePopupTab('habitica-panel');
 }
 
 async function fetchHabiticaTasks(userId, apiToken) {
 	var listEl = document.getElementById('habitica-tasks-list');
-	listEl.innerHTML = '<div class="habitica-loading">Loading tasks...</div>';
+	listEl.innerHTML = '<div class="habitica-loading">Loading dailies...</div>';
 	var result = await fetchHabiticaTasksData(userId, apiToken);
 	if (!result.ok) {
-		listEl.innerHTML = `<div class="habitica-error-inline">${result.error || 'Failed to load tasks.'}</div>`;
+		listEl.innerHTML = `<div class="habitica-error-inline">${result.error || 'Failed to load dailies.'}</div>`;
 		return;
 	}
 	renderHabiticaTasks(result.tasks);
@@ -679,7 +702,7 @@ async function fetchHabiticaTasks(userId, apiToken) {
 
 async function fetchHabiticaTasksData(userId, apiToken) {
 	try {
-		var resp = await fetch('https://habitica.com/api/v3/tasks/user?type=todos', {
+		var resp = await fetch('https://habitica.com/api/v3/tasks/user?type=dailys', {
 			headers: {
 				'x-api-user': userId,
 				'x-api-key': apiToken,
@@ -696,25 +719,20 @@ async function fetchHabiticaTasksData(userId, apiToken) {
 }
 
 function renderHabiticaTasks(tasks) {
+	habiticaTasks = tasks.slice();
 	var listEl = document.getElementById('habitica-tasks-list');
 	var countEl = document.getElementById('habitica-tasks-count');
-	var typeOrder = ['todo', 'daily', 'habit', 'reward'];
-	var sorted = tasks.slice().sort((a, b) => typeOrder.indexOf(a.type) - typeOrder.indexOf(b.type));
-	countEl.textContent = tasks.length + ' task' + (tasks.length !== 1 ? 's' : '');
+	var sorted = tasks.slice().sort((a, b) => {
+		if (a.isDue !== b.isDue) return a.isDue === false ? 1 : -1;
+		return (a.text || '').localeCompare(b.text || '');
+	});
+	countEl.textContent = tasks.length + (tasks.length === 1 ? ' daily' : ' dailies');
 	if (!sorted.length) {
-		listEl.innerHTML = '<div class="habitica-empty">No tasks found.</div>';
+		listEl.innerHTML = '<div class="habitica-empty">No dailies found.</div>';
 		return;
 	}
 	listEl.innerHTML = '';
-	var currentType = null;
 	sorted.forEach(task => {
-		if (task.type !== currentType) {
-			currentType = task.type;
-			var header = document.createElement('div');
-			header.className = 'habitica-type-header';
-			header.textContent = task.type.charAt(0).toUpperCase() + task.type.slice(1) + 's';
-			listEl.appendChild(header);
-		}
 		var item = document.createElement('div');
 		item.className = 'habitica-task-item habitica-task-' + task.type;
 		item.setAttribute('data-task-id', task.id);
@@ -731,15 +749,168 @@ function renderHabiticaTasks(tasks) {
 			notes.textContent = task.notes;
 			item.appendChild(notes);
 		}
-		item.addEventListener('click', _ => openPomodoro(task.id, task.text));
+		item.addEventListener('click', _ => selectPomodoroTask(task));
 		listEl.appendChild(item);
 	});
 	initPomodoroBar();
+	if (habitTrackerInitialized) renderHabitTracker();
+}
+
+async function selectPomodoroTask(task) {
+	togglePopupTab('pomodoro-panel');
+	await initPomoPanel();
+	pomoPanel.taskId = task.id;
+	pomoPanel.taskText = task.text || task.id;
+	document.getElementById('pomo-selected-task').textContent = pomoPanel.taskText;
+	await pomoPanelReset();
 }
 
 function showHabiticaForm() {
 	document.getElementById('habitica-credentials-form').classList.remove('hidden');
 	document.getElementById('habitica-tasks-view').classList.add('hidden');
+}
+
+// --- Weekly habit tracker (uses the same Habitica dailies as Pomodoro) ---
+
+function habitTrackerDateKey(date) {
+	var year = date.getFullYear();
+	var month = String(date.getMonth() + 1).padStart(2, '0');
+	var day = String(date.getDate()).padStart(2, '0');
+	return `${year}-${month}-${day}`;
+}
+
+function habitTrackerWeek(firstDayOfWeek) {
+	var today = new Date();
+	today.setHours(0, 0, 0, 0);
+	var weekStart = new Date(today);
+	weekStart.setDate(today.getDate() - ((today.getDay() - firstDayOfWeek + 7) % 7));
+	return Array.from({length: 7}, (_, index) => {
+		var date = new Date(weekStart);
+		date.setDate(weekStart.getDate() + index);
+		return date;
+	});
+}
+
+async function getHabitTrackerChecks() {
+	var stored = await new Promise(resolve => chrome.storage.local.get('habitTrackerChecks', resolve));
+	return stored.habitTrackerChecks || {};
+}
+
+async function saveHabitTrackerChecks(checks) {
+	return new Promise(resolve => chrome.storage.local.set({habitTrackerChecks: checks}, resolve));
+}
+
+async function initHabitTracker() {
+	if (!habitTrackerInitialized) {
+		habitTrackerInitialized = true;
+		document.getElementById('habits-refresh-btn').addEventListener('click', refreshHabitTracker);
+	}
+	if (!habiticaTasks.length) await refreshHabitTracker();
+	else await renderHabitTracker();
+}
+
+async function refreshHabitTracker() {
+	var status = document.getElementById('habits-status');
+	var options = await getOptions();
+	if (!options || !options.habiticaUserId || !options.habiticaApiToken) {
+		status.textContent = 'Connect Habitica first to load the Pomodoro habits.';
+		document.getElementById('habits-calendar').innerHTML = '';
+		return;
+	}
+	status.textContent = 'Loading habits…';
+	var result = await fetchHabiticaTasksData(options.habiticaUserId, options.habiticaApiToken);
+	if (!result.ok) {
+		status.textContent = result.error || 'Could not load habits.';
+		return;
+	}
+	habiticaTasks = result.tasks;
+	status.textContent = '';
+	await renderHabitTracker();
+}
+
+async function renderHabitTracker() {
+	var calendar = document.getElementById('habits-calendar');
+	var status = document.getElementById('habits-status');
+	var week = habitTrackerWeek(await getOptions('weekStart') || 0);
+	var todayKey = habitTrackerDateKey(new Date());
+	var checks = await getHabitTrackerChecks();
+	var tasks = getPomodoroTasks().sort((a, b) => (a.text || '').localeCompare(b.text || ''));
+	document.getElementById('habits-week-label').textContent = `${dayjs(week[0]).format('D MMM')} – ${dayjs(week[6]).format('D MMM YYYY')}`;
+	if (!tasks.length) {
+		calendar.innerHTML = '<div class="habits-empty">No Pomodoro habits found.</div>';
+		return;
+	}
+	calendar.innerHTML = '';
+	var grid = document.createElement('div');
+	grid.className = 'habits-grid';
+	var corner = document.createElement('div');
+	corner.className = 'habits-grid-corner';
+	corner.textContent = 'Habit';
+	grid.appendChild(corner);
+	week.forEach(date => {
+		var head = document.createElement('div');
+		head.className = 'habits-day' + (habitTrackerDateKey(date) === todayKey ? ' today' : '');
+		head.innerHTML = `<span>${dayjs(date).format('dd')}</span><strong>${date.getDate()}</strong>`;
+		grid.appendChild(head);
+	});
+	tasks.forEach(task => {
+		var label = document.createElement('div');
+		label.className = 'habits-task-name';
+		label.textContent = task.text;
+		label.title = task.text;
+		grid.appendChild(label);
+		week.forEach(date => {
+			var dateKey = habitTrackerDateKey(date);
+			var cell = document.createElement('label');
+			cell.className = 'habits-check-cell';
+			var input = document.createElement('input');
+			input.type = 'checkbox';
+			input.checked = !!(checks[dateKey] && checks[dateKey][task.id]) || (dateKey === todayKey && task.completed === true);
+			input.disabled = dateKey !== todayKey;
+			input.setAttribute('aria-label', `${task.text}, ${dayjs(date).format('dddd D MMMM')}`);
+			input.addEventListener('change', _ => scoreHabitTrackerTask(task, dateKey, input));
+			cell.appendChild(input);
+			grid.appendChild(cell);
+		});
+	});
+	calendar.appendChild(grid);
+	status.textContent = 'Today posts directly to Habitica. Earlier days show completions recorded in this extension.';
+}
+
+async function scoreHabitTrackerTask(task, dateKey, input) {
+	var desired = input.checked;
+	input.disabled = true;
+	var status = document.getElementById('habits-status');
+	status.textContent = `Updating ${task.text}…`;
+	var options = await getOptions();
+	try {
+		var response = await fetch(`https://habitica.com/api/v3/tasks/${encodeURIComponent(task.id)}/score/${desired ? 'up' : 'down'}`, {
+			method: 'POST',
+			headers: {
+				'x-api-user': options.habiticaUserId,
+				'x-api-key': options.habiticaApiToken,
+				'x-client': options.habiticaUserId + '-' + HABITICA_APP_ID,
+				'content-type': 'application/json'
+			},
+			body: '{}'
+		});
+		if (!response.ok) throw new Error('Habitica API error: ' + response.status);
+		task.completed = desired;
+		habitTrackerSaveQueue = habitTrackerSaveQueue.then(async _ => {
+			var checks = await getHabitTrackerChecks();
+			checks[dateKey] = checks[dateKey] || {};
+			if (desired) checks[dateKey][task.id] = true;
+			else delete checks[dateKey][task.id];
+			await saveHabitTrackerChecks(checks);
+		});
+		await habitTrackerSaveQueue;
+		status.textContent = `${task.text} ${desired ? 'completed' : 'reopened'} in Habitica.`;
+	} catch (error) {
+		input.checked = !desired;
+		status.textContent = error.message || 'Could not update Habitica.';
+	} finally {
+		input.disabled = false;
+	}
 }
 
 function showHabiticaTasksView() {
@@ -852,8 +1023,26 @@ var POMO_OPEN_TAB_DURATION = 24 * 60;
 var pomoPanel = {
 	taskId: null, taskText: '', seconds: POMO_DURATION,
 	running: false, interval: null, initialized: false, iconMinutes: null,
-	openTabOnFinish: false, finishTab: null
+	openTabOnFinish: false, finishTab: null, endsAt: null
 };
+
+async function getStoredPomodoroState() {
+	var stored = await new Promise(resolve => chrome.storage.local.get('focusPomodoro', resolve));
+	return stored.focusPomodoro || null;
+}
+
+async function saveStoredPomodoroState() {
+	var state = {
+		running: pomoPanel.running,
+		endsAt: pomoPanel.running ? pomoPanel.endsAt : null,
+		seconds: pomoPanel.seconds,
+		taskId: pomoPanel.taskId,
+		taskText: pomoPanel.taskText,
+		openTabOnFinish: pomoPanel.openTabOnFinish,
+		finishTab: pomoPanel.finishTab
+	};
+	return new Promise(resolve => chrome.storage.local.set({focusPomodoro: state}, resolve));
+}
 
 async function getPomoStats() {
 	var p = await new Promise(r => chrome.storage.local.get('pomoStats', r));
@@ -869,10 +1058,10 @@ async function initPomoPanel() {
 
 	document.getElementById('pomo-start-btn').addEventListener('click', pomoPanelToggle);
 	document.getElementById('pomo-reset-btn').addEventListener('click', pomoPanelReset);
-	document.getElementById('pomo-open-tab-on-finish').addEventListener('change', e => {
+	document.getElementById('pomo-open-tab-on-finish').addEventListener('change', async e => {
 		pomoPanel.openTabOnFinish = e.target.checked;
 		pomoPanel.finishTab = null;
-		if (!pomoPanel.running) pomoPanelReset();
+		if (!pomoPanel.running) await pomoPanelReset();
 	});
 	document.getElementById('pomo-habitica-link').addEventListener('click', _ => {
 		document.getElementById('habitica-tab-button').click();
@@ -880,10 +1069,10 @@ async function initPomoPanel() {
 
 	document.getElementById('pomo-modal-done').addEventListener('click', _ => pomoPanelFinish('done'));
 	document.getElementById('pomo-modal-fail').addEventListener('click', _ => pomoPanelFinish('failed'));
-	document.getElementById('pomo-modal-relaunch').addEventListener('click', _ => {
+	document.getElementById('pomo-modal-relaunch').addEventListener('click', async _ => {
 		document.getElementById('pomo-modal').classList.add('hidden');
-		pomoPanelReset();
-		pomoPanelToggle();
+		await pomoPanelReset();
+		await pomoPanelToggle();
 	});
 	document.getElementById('pomo-modal-postpone').addEventListener('click', _ => {
 		document.getElementById('pomo-modal').classList.add('hidden');
@@ -892,9 +1081,24 @@ async function initPomoPanel() {
 		pomoPanelToggle();
 	});
 
+	var storedState = await getStoredPomodoroState();
+	if (storedState) {
+		pomoPanel.taskId = storedState.taskId || null;
+		pomoPanel.taskText = storedState.taskText || '';
+		pomoPanel.openTabOnFinish = !!storedState.openTabOnFinish;
+		pomoPanel.finishTab = storedState.finishTab || null;
+		pomoPanel.endsAt = Number(storedState.endsAt) || null;
+		pomoPanel.running = isPomodoroRunning(storedState);
+		pomoPanel.seconds = pomoPanel.running
+			? Math.max(1, Math.ceil((pomoPanel.endsAt - Date.now()) / 1000))
+			: Number(storedState.seconds) || getPomoPanelDuration();
+		document.getElementById('pomo-selected-task').textContent = pomoPanel.taskText || '—';
+		document.getElementById('pomo-open-tab-on-finish').checked = pomoPanel.openTabOnFinish;
+	}
 	await pomoPanelRefreshStats();
 	populatePomoPanelTasks();
-	pomoPanelReset();
+	if (pomoPanel.running) startPomoPanelTicker();
+	else pomoPanelUpdateDisplay();
 }
 
 async function pomoPanelFinish(result) {
@@ -903,7 +1107,7 @@ async function pomoPanelFinish(result) {
 	stats[result] = (stats[result] || 0) + 1;
 	await savePomoStats(stats);
 	await pomoPanelRefreshStats();
-	pomoPanelReset();
+	await pomoPanelReset();
 }
 
 async function pomoPanelRefreshStats() {
@@ -931,10 +1135,13 @@ function openPomoFinishTab() {
 async function pomoPanelToggle() {
 	if (pomoPanel.running) {
 		clearInterval(pomoPanel.interval);
+		pomoPanel.seconds = Math.max(1, Math.ceil((pomoPanel.endsAt - Date.now()) / 1000));
 		pomoPanel.running = false;
+		pomoPanel.endsAt = null;
 		document.getElementById('pomo-start-btn').textContent = 'Start';
 		document.getElementById('pomo-open-tab-on-finish').disabled = false;
 		updatePomodoroActionIcon(pomoPanel);
+		await saveStoredPomodoroState();
 	} else {
 		if (!pomoPanel.taskId) {
 			document.getElementById('pomo-selected-task').style.color = '#DF4E76';
@@ -943,33 +1150,43 @@ async function pomoPanelToggle() {
 		}
 		await rememberPomoFinishTab();
 		pomoPanel.running = true;
+		pomoPanel.endsAt = Date.now() + (pomoPanel.seconds * 1000);
 		document.getElementById('pomo-start-btn').textContent = 'Pause';
 		document.getElementById('pomo-open-tab-on-finish').disabled = true;
 		updatePomodoroActionIcon(pomoPanel);
-		var total = pomoPanel.seconds;
-		var circumference = 326.7;
-		pomoPanel.interval = setInterval(_ => {
-			pomoPanel.seconds--;
-			pomoPanelUpdateDisplay();
-			var progress = pomoPanel.seconds / total;
-			document.getElementById('pomo-ring-fg').style.strokeDashoffset = circumference * (1 - progress);
-			if (pomoPanel.seconds <= 0) {
-				clearInterval(pomoPanel.interval);
-				pomoPanel.running = false;
-				document.getElementById('pomo-start-btn').textContent = 'Start';
-				updatePomodoroActionIcon(pomoPanel);
-				pomoPanelOnFinish();
-			} else {
-				updatePomodoroActionIcon(pomoPanel);
-			}
-		}, 1000);
+		await saveStoredPomodoroState();
+		startPomoPanelTicker();
 	}
 }
 
-function pomoPanelReset() {
+function startPomoPanelTicker() {
+	clearInterval(pomoPanel.interval);
+	document.getElementById('pomo-start-btn').textContent = 'Pause';
+	document.getElementById('pomo-open-tab-on-finish').disabled = true;
+	var total = Math.max(1, getPomoPanelDuration());
+	var tick = _ => {
+		pomoPanel.seconds = Math.max(0, Math.ceil((pomoPanel.endsAt - Date.now()) / 1000));
+		pomoPanelUpdateDisplay();
+		document.getElementById('pomo-ring-fg').style.strokeDashoffset = 326.7 * (1 - (pomoPanel.seconds / total));
+		if (pomoPanel.seconds <= 0) {
+			clearInterval(pomoPanel.interval);
+			pomoPanel.running = false;
+			pomoPanel.endsAt = null;
+			document.getElementById('pomo-start-btn').textContent = 'Start';
+			updatePomodoroActionIcon(pomoPanel);
+			saveStoredPomodoroState();
+			pomoPanelOnFinish();
+		} else updatePomodoroActionIcon(pomoPanel);
+	};
+	tick();
+	pomoPanel.interval = setInterval(tick, 1000);
+}
+
+async function pomoPanelReset() {
 	clearInterval(pomoPanel.interval);
 	pomoPanel.running = false;
 	pomoPanel.seconds = getPomoPanelDuration();
+	pomoPanel.endsAt = null;
 	pomoPanel.finishTab = null;
 	pomoPanel.iconMinutes = null;
 	document.getElementById('pomo-start-btn').textContent = 'Start';
@@ -977,6 +1194,7 @@ function pomoPanelReset() {
 	document.getElementById('pomo-ring-fg').style.strokeDashoffset = 0;
 	pomoPanelUpdateDisplay();
 	updatePomodoroActionIcon(pomoPanel);
+	await saveStoredPomodoroState();
 }
 
 function pomoPanelUpdateDisplay() {
@@ -1000,17 +1218,16 @@ function pomoPanelOnFinish() {
 
 function populatePomoPanelTasks() {
 	var listEl = document.getElementById('pomo-task-list');
-	var taskItems = document.querySelectorAll('.habitica-task-item[data-task-id]');
-	if (!taskItems.length) {
+	var tasks = getPomodoroTasks();
+	if (!tasks.length) {
 		listEl.innerHTML = '<div class="pomo-empty">No Habitica tasks loaded. Go to Habitica tab first.</div>';
 		return;
 	}
 	listEl.innerHTML = '';
-	taskItems.forEach(item => {
-		var id = item.getAttribute('data-task-id');
-		var text = item.querySelector('.habitica-task-text') ? item.querySelector('.habitica-task-text').textContent : id;
-		var type = item.className.match(/habitica-task-(\w+)/);
-		type = type ? type[1] : '';
+	tasks.forEach(task => {
+		var id = task.id;
+		var text = task.text || id;
+		var type = task.type || '';
 
 		var row = document.createElement('div');
 		row.className = 'pomo-task-row';
@@ -1024,16 +1241,91 @@ function populatePomoPanelTasks() {
 		label.textContent = text;
 
 		row.append(badge, label);
-		row.addEventListener('click', _ => {
+		row.addEventListener('click', async _ => {
 			pomoPanel.taskId = id;
 			pomoPanel.taskText = text;
 			document.querySelectorAll('.pomo-task-row').forEach(r => r.classList.remove('selected'));
 			row.classList.add('selected');
 			document.getElementById('pomo-selected-task').textContent = text;
 			document.getElementById('pomo-selected-task').style.color = '';
-			pomoPanelReset();
+			await pomoPanelReset();
 		});
 		listEl.appendChild(row);
+	});
+}
+
+// --- Focus blocklist ---
+
+async function getBlocklist() {
+	var stored = await new Promise(resolve => chrome.storage.local.get('focusBlocklist', resolve));
+	return Array.isArray(stored.focusBlocklist) ? stored.focusBlocklist : [];
+}
+
+async function saveBlocklist(blocklist) {
+	return new Promise(resolve => chrome.storage.local.set({focusBlocklist: blocklist}, resolve));
+}
+
+async function initBlocklist() {
+	document.getElementById('blocklist-add-btn').addEventListener('click', addCurrentSiteToBlocklist);
+	await renderBlocklist();
+}
+
+async function addCurrentSiteToBlocklist() {
+	var status = document.getElementById('blocklist-status');
+	var tab = await getTabsInWindow(true);
+	if (!tab || !isBlockableUrl(tab.url)) {
+		status.textContent = 'This browser page cannot be blocked.';
+		return;
+	}
+	var hostname = normalizeBlockedHostname(tab.url);
+	var blocklist = await getBlocklist();
+	if (blocklist.some(entry => entry.hostname === hostname)) {
+		status.textContent = `${hostname} is already blocked.`;
+		return;
+	}
+	blocklist.push({hostname, addedAt: Date.now()});
+	blocklist.sort((a, b) => a.hostname.localeCompare(b.hostname));
+	await saveBlocklist(blocklist);
+	status.textContent = `${hostname} added.`;
+	await renderBlocklist();
+}
+
+async function removeBlockedSite(hostname) {
+	var blocklist = await getBlocklist();
+	await saveBlocklist(blocklist.filter(entry => entry.hostname !== hostname));
+	document.getElementById('blocklist-status').textContent = `${hostname} removed.`;
+	await renderBlocklist();
+}
+
+async function renderBlocklist() {
+	var list = document.getElementById('blocklist-list');
+	var blocklist = await getBlocklist();
+	list.innerHTML = '';
+	if (!blocklist.length) {
+		list.innerHTML = '<div class="blocklist-empty">No distractions blocked yet.</div>';
+		return;
+	}
+	blocklist.forEach(entry => {
+		var row = document.createElement('div');
+		row.className = 'blocklist-item';
+		var identity = document.createElement('div');
+		identity.className = 'blocklist-identity';
+		var favicon = document.createElement('img');
+		favicon.className = 'blocklist-favicon';
+		favicon.src = getFaviconUrl(`https://${entry.hostname}`);
+		favicon.alt = '';
+		var hostname = document.createElement('span');
+		hostname.className = 'blocklist-hostname';
+		hostname.textContent = entry.hostname;
+		var remove = document.createElement('button');
+		remove.className = 'blocklist-remove-btn';
+		remove.type = 'button';
+		remove.textContent = 'Remove';
+		remove.setAttribute('aria-label', `Remove ${entry.hostname} from blocklist`);
+		remove.addEventListener('click', _ => removeBlockedSite(entry.hostname));
+		identity.append(favicon, hostname);
+		row.append(identity, remove);
+		list.appendChild(row);
 	});
 }
 
@@ -1050,6 +1342,7 @@ async function saveBookmarks(list) {
 
 async function initBookmarks() {
 	renderBookmarks();
+	updateBookmarksHint();
 	document.getElementById('bookmark-add-btn').addEventListener('click', async _ => {
 		var bm = await getBookmarks();
 		if (bm.length >= 10) {
@@ -1062,7 +1355,40 @@ async function initBookmarks() {
 		bm.push({url: tab.url, title: tab.title || tab.url, favicon: tab.favIconUrl || ''});
 		await saveBookmarks(bm);
 		renderBookmarks();
+		updateBookmarksHint();
 	});
+	document.addEventListener('keyup', onBookmarkShortcutKey);
+}
+
+async function openBookmarkAtIndex(index) {
+	var bm = await getBookmarks();
+	if (!bm[index] || !bm[index].url) return false;
+	chrome.tabs.create({url: bm[index].url, active: true});
+	setTimeout(_ => window.close(), 100);
+	return true;
+}
+
+function onBookmarkShortcutKey(e) {
+	if (!document.getElementById('bookmarks-panel').classList.contains('active')) return;
+	if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.nodeName)) return;
+	var index = -1;
+	if (e.keyCode >= 49 && e.keyCode <= 57) index = e.keyCode - 49;
+	if (e.keyCode === 48) index = 9;
+	if (index < 0) return;
+	e.preventDefault();
+	openBookmarkAtIndex(index);
+}
+
+async function updateBookmarksHint() {
+	var hint = document.getElementById('bookmarks-hint');
+	if (!hint) return;
+	var commands = await getKeyBindings();
+	var bookmarkCommands = commands.filter(c => c.name && c.name.indexOf('bookmark-') === 0 && c.shortcut);
+	if (bookmarkCommands.length) {
+		hint.textContent = 'Global shortcuts: ' + bookmarkCommands.slice(0, 2).map(c => c.shortcut).join(', ') + (bookmarkCommands.length > 2 ? ', ...' : '');
+		return;
+	}
+	hint.textContent = 'Press 1-9 or 0 in this panel. Configure global shortcuts in Dia extensions.';
 }
 
 async function renderBookmarks() {
@@ -1103,12 +1429,10 @@ async function renderBookmarks() {
 			var updated = (await getBookmarks()).filter((_, j) => j !== i);
 			await saveBookmarks(updated);
 			renderBookmarks();
+			updateBookmarksHint();
 		});
 
-		item.addEventListener('click', _ => {
-			chrome.tabs.create({url: b.url, active: true});
-			setTimeout(_ => window.close(), 100);
-		});
+		item.addEventListener('click', _ => openBookmarkAtIndex(i));
 
 		item.append(num, favicon, title, url, remove);
 		list.appendChild(item);

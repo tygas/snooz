@@ -93,16 +93,32 @@
 			"description": "Snooze till one month from now"
 		},
 		"bookmark-1": {
-			"description": "Open bookmark 1"
+			"description": "Open bookmark 1",
+			"suggested_key": {
+				"default": "Alt+Shift+1",
+				"mac": "Alt+Shift+1"
+			}
 		},
 		"bookmark-2": {
-			"description": "Open bookmark 2"
+			"description": "Open bookmark 2",
+			"suggested_key": {
+				"default": "Alt+Shift+2",
+				"mac": "Alt+Shift+2"
+			}
 		},
 		"bookmark-3": {
-			"description": "Open bookmark 3"
+			"description": "Open bookmark 3",
+			"suggested_key": {
+				"default": "Alt+Shift+3",
+				"mac": "Alt+Shift+3"
+			}
 		},
 		"bookmark-4": {
-			"description": "Open bookmark 4"
+			"description": "Open bookmark 4",
+			"suggested_key": {
+				"default": "Alt+Shift+4",
+				"mac": "Alt+Shift+4"
+			}
 		},
 		"bookmark-5": {
 			"description": "Open bookmark 5"
